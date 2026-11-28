@@ -2,10 +2,12 @@
 // which one drafts), then write a side-by-side report so Hayden can pick the cheapest setup
 // whose hooks are right and whose drafts he'd actually send.
 //
-//   npm run compare-models              # first 10 profiles in web/data/profiles
+//   npm run compare-models                   # first 10 profiles in web/data/profiles
 //   npm run compare-models -- --limit 5
+//   npm run compare-models -- --with-opus    # also run Opus (much more expensive)
 //
-// Profiles are saved automatically each time the extension scores one.
+// Profiles are saved automatically each time the extension scores one. The report is
+// rewritten after every profile, so stopping early (Ctrl+C) keeps what's done.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -28,11 +30,13 @@ const MODELS: Record<string, { input: number; output: number }> = {
 };
 
 // Setups to compare: which model scores the profile, which one writes the email.
+// Opus is left out unless --with-opus is passed, since it costs several times more.
+const withOpus = process.argv.includes("--with-opus");
 const SETUPS = [
   { name: "Haiku scores, Sonnet drafts (default)", analyze: "claude-haiku-5-5", draft: "claude-sonnet-5-5" },
   { name: "Haiku for both", analyze: "claude-haiku-5-5", draft: "claude-haiku-5-5" },
   { name: "Sonnet for both", analyze: "claude-sonnet-5-5", draft: "claude-sonnet-5-5" },
-  { name: "Opus for both", analyze: "claude-opus-5-5", draft: "claude-opus-5-5" },
+  ...(withOpus ? [{ name: "Opus for both", analyze: "claude-opus-5-5", draft: "claude-opus-5-5" }] : []),
 ];
 
 type Usage = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null };
@@ -55,6 +59,33 @@ type Totals = { score: number; draft: number; n: number; errors: number };
 const totals: Record<string, Totals> = {};
 const sections: string[] = [];
 type Analyzed = Awaited<ReturnType<typeof analyzeProfile>>;
+
+const out = path.join(process.cwd(), "data", `compare-${Date.now()}.md`);
+await mkdir(path.dirname(out), { recursive: true });
+
+// Monthly estimate: about 80 profiles scored and 50 emails drafted a day, 30 days.
+function summaryTable(): string {
+  return [
+    "| Setup | Scoring per profile | Drafting per email | Projected per month | Failures |",
+    "| --- | --- | --- | --- | --- |",
+    ...SETUPS.map(({ name }) => {
+      const t = totals[name];
+      const s = t?.n ? t.score / t.n : 0;
+      const d = t?.n ? t.draft / t.n : 0;
+      return `| ${name} | $${s.toFixed(4)} | $${d.toFixed(4)} | $${((s * 80 + d * 50) * 30).toFixed(0)} | ${t?.errors ?? 0} |`;
+    }),
+  ].join("\n");
+}
+
+async function writeReport(): Promise<void> {
+  const report = `# Model comparison, ${new Date().toISOString().slice(0, 10)}\n\n${sections.length} of ${profiles.length} profiles done. The monthly projection assumes about 80 profiles scored and 50 emails drafted a day; follow-ups are extra.\n\n${summaryTable()}\n\n${sections.join("\n")}`;
+  await writeFile(out, report);
+}
+
+console.log(
+  `Comparing ${SETUPS.length} setups on ${profiles.length} profiles${withOpus ? "" : " (Opus skipped; add --with-opus to include it)"}.`,
+);
+console.log(`Report (updated after each profile): ${out}`);
 
 for (const profile of profiles) {
   console.log(`\n${profile.name}`);
@@ -91,22 +122,7 @@ for (const profile of profiles) {
     }
   }
   sections.push(parts.join("\n"));
+  await writeReport();
 }
 
-// Monthly estimate: about 80 profiles scored and 50 emails drafted a day, 30 days.
-const summary = [
-  "| Setup | Scoring per profile | Drafting per email | Projected per month | Failures |",
-  "| --- | --- | --- | --- | --- |",
-  ...SETUPS.map(({ name }) => {
-    const t = totals[name];
-    const s = t?.n ? t.score / t.n : 0;
-    const d = t?.n ? t.draft / t.n : 0;
-    return `| ${name} | $${s.toFixed(4)} | $${d.toFixed(4)} | $${((s * 80 + d * 50) * 30).toFixed(0)} | ${t?.errors ?? 0} |`;
-  }),
-].join("\n");
-
-const report = `# Model comparison, ${new Date().toISOString().slice(0, 10)}\n\n${profiles.length} profiles. The monthly projection assumes about 80 profiles scored and 50 emails drafted a day; follow-ups are extra.\n\n${summary}\n\n${sections.join("\n")}`;
-const out = path.join(process.cwd(), "data", `compare-${Date.now()}.md`);
-await mkdir(path.dirname(out), { recursive: true });
-await writeFile(out, report);
-console.log(`\n${summary}\n\nReport: ${out}`);
+console.log(`\n${summaryTable()}\n\nReport: ${out}`);

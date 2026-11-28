@@ -87,7 +87,7 @@ Scoring and drafting use separate models, set in `web/.env.local`:
 - `CLAUDE_ANALYZE_MODEL` scores every profile opened. The default, `claude-haiku-5-5`, is the cheapest.
 - `CLAUDE_DRAFT_MODEL` writes emails for people added. The default is `claude-sonnet-5-5`.
 
-The comparison runs the same profiles through four setups: Haiku scoring with Sonnet drafting, Haiku for both, Sonnet for both, and Opus for both. It writes `web/data/compare-<timestamp>.md` with the hooks and drafts side by side, the cost per profile, and a monthly projection. It makes real API calls, roughly $1 for 10 profiles, mostly from the Opus runs. Pick the cheapest setup whose hooks are right and whose drafts Hayden would send.
+The comparison runs the same profiles through three setups: Haiku scoring with Sonnet drafting, Haiku for both, and Sonnet for both. Add `-- --with-opus` to include Opus, which costs several times more. It writes `web/data/compare-<timestamp>.md` with the hooks and drafts side by side, the cost per profile, and a monthly projection. The report updates after every profile, so stopping early with Ctrl+C keeps what's done. It makes real API calls, roughly 40 cents for 10 profiles without Opus. Pick the cheapest setup whose hooks are right and whose drafts Hayden would send.
 
 ## Development
 
