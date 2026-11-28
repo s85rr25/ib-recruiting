@@ -30,8 +30,10 @@ async function call<T>(settings: Settings, path: string, body?: unknown): Promis
 export const analyze = (s: Settings, profile: Profile, force = false) =>
   call<AnalyzeResponse>(s, "/api/analyze", { profile, force });
 
-export const draft = (s: Settings, profile: Profile, analysis: Analysis) =>
-  call<Draft>(s, "/api/draft", { profile, analysis });
+export type RedraftOptions = { instructions?: string; previousBody?: string };
+
+export const draft = (s: Settings, profile: Profile, analysis: Analysis, redraft: RedraftOptions = {}) =>
+  call<Draft>(s, "/api/draft", { profile, analysis, ...redraft });
 
 export type Health = {
   ok: boolean;

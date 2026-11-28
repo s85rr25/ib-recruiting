@@ -80,3 +80,5 @@ label.check input { width: auto; }
 .row.tight input { flex: 1; }
 .email { margin: 6px 0; }
 button.link { border: 0; background: none; color: var(--accent); padding: 0 2px; }
+.redraft { display: flex; gap: 6px; margin: 10px 0 4px; }
+.redraft input { flex: 1; }

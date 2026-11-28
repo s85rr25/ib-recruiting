@@ -20,7 +20,7 @@ export async function POST(req: Request) {
 
   const parsed = DraftRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: "Invalid request", details: parsed.error.issues }, 400);
-  const { profile, analysis } = parsed.data;
+  const { profile, analysis, instructions, previousBody } = parsed.data;
   const slug = linkedinSlug(profile.url) ?? profile.url;
 
   try {
@@ -31,12 +31,13 @@ export async function POST(req: Request) {
     }
 
     const recent = await recentPersonalParagraphs(slug);
-    let result = await draftEmail(profile, analysis);
+    const redraft = { instructions, previousBody };
+    let result = await draftEmail(profile, analysis, redraft);
     let sim = maxSimilarity(result.value.personal_paragraph, recent);
     if (sim > SIMILARITY_LIMIT) {
       // Too close to an email he already sent: rewrite once, showing Claude what to avoid.
       const similar = recent.filter((p) => maxSimilarity(result.value.personal_paragraph, [p]) > SIMILARITY_LIMIT);
-      result = await draftEmail(profile, analysis, { avoid: similar.slice(0, 5) });
+      result = await draftEmail(profile, analysis, { ...redraft, avoid: similar.slice(0, 5) });
       sim = maxSimilarity(result.value.personal_paragraph, recent);
     }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { analyze, ApiError, draft as requestDraft, health, type Health } from "./api";
+import { analyze, ApiError, draft as requestDraft, health, type Health, type RedraftOptions } from "./api";
 import { captureProfile } from "./extract";
 import {
   DEFAULT_SETTINGS,
@@ -54,13 +54,16 @@ export default function App() {
   }, []);
 
   const generateDraft = useCallback(
-    async (slug: string) => {
+    async (slug: string, redraft: RedraftOptions = {}) => {
       const record = await getRecord(slug);
       if (!record?.result.analysis) return;
       setDrafting((d) => new Set(d).add(slug));
       let update: Partial<Entry>;
       try {
-        update = { draft: await requestDraft(settings, record.profile, record.result.analysis), draftError: undefined };
+        update = {
+          draft: await requestDraft(settings, record.profile, record.result.analysis, redraft),
+          draftError: undefined,
+        };
       } catch (e) {
         const contacted = e instanceof ApiError && e.status === 409;
         update = { draftError: contacted ? "Already in your sheet. Skip this person." : message(e) };
@@ -141,7 +144,7 @@ function ProfileView(props: {
   drafting: Set<string>;
   onAdd: (e: Entry) => void;
   onUpdate: (e: Entry) => void;
-  onRegenerate: (slug: string) => void;
+  onRegenerate: (slug: string, redraft?: RedraftOptions) => void;
 }) {
   const { settings, tab } = props;
   const slug = linkedinSlug(tab?.url);
@@ -337,7 +340,7 @@ function ProfileView(props: {
               entry={entry}
               drafting={props.drafting.has(slug)}
               onChange={props.onUpdate}
-              onRegenerate={() => props.onRegenerate(slug)}
+              onRegenerate={(r) => props.onRegenerate(slug, r)}
             />
           )}
         </>
@@ -389,11 +392,24 @@ function ScoreCard({ score }: { score: Score }) {
   );
 }
 
-function DraftEditor(props: { entry: Entry; drafting: boolean; onChange: (e: Entry) => void; onRegenerate: () => void }) {
+function DraftEditor(props: {
+  entry: Entry;
+  drafting: boolean;
+  onChange: (e: Entry) => void;
+  onRegenerate: (redraft?: RedraftOptions) => void;
+}) {
   const { entry } = props;
   const [subject, setSubject] = useState(entry.draft?.subject ?? "");
   const [body, setBody] = useState(entry.draft?.body ?? "");
   const [copied, setCopied] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+
+  const redraft = () => {
+    const edited = entry.draft && entry.draft.body !== body;
+    if (edited && !confirm("Redrafting replaces your edits to this email. Continue?")) return;
+    props.onRegenerate({ instructions: note.trim() || undefined, previousBody: body || entry.draft?.body });
+    setNote("");
+  };
 
   useEffect(() => {
     setSubject(entry.draft?.subject ?? "");
@@ -416,14 +432,23 @@ function DraftEditor(props: { entry: Entry; drafting: boolean; onChange: (e: Ent
     return (
       <div className="draft">
         <p className="error">{entry.draftError}</p>
-        <button onClick={props.onRegenerate}>Try again</button>
+        <button onClick={() => props.onRegenerate()}>Try again</button>
       </div>
     );
   }
-  if (!entry.draft) return <button onClick={props.onRegenerate}>Draft email</button>;
+  if (!entry.draft) return <button onClick={() => props.onRegenerate()}>Draft email</button>;
 
   return (
     <div className="draft">
+      <div className="redraft">
+        <input
+          value={note}
+          placeholder="Optional: what to change, e.g. shorter, ask about golf"
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && redraft()}
+        />
+        <button onClick={redraft}>Redraft</button>
+      </div>
       {entry.draft.tooSimilar && (
         <div className="banner warn">This personal paragraph is close to one you already sent. Edit it before sending.</div>
       )}
@@ -443,7 +468,6 @@ function DraftEditor(props: { entry: Entry; drafting: boolean; onChange: (e: Ent
       <div className="row">
         <button onClick={() => copy("subject", subject)}>{copied === "subject" ? "Copied" : "Copy subject"}</button>
         <button onClick={() => copy("body", body)}>{copied === "body" ? "Copied" : "Copy email"}</button>
-        <button onClick={props.onRegenerate}>Redraft</button>
       </div>
       <label className="check">
         <input type="checkbox" checked={entry.sent} onChange={(e) => props.onChange({ ...entry, sent: e.target.checked })} />
@@ -458,7 +482,7 @@ function TodayView(props: {
   goal: number;
   drafting: Set<string>;
   onUpdate: (e: Entry) => void;
-  onRegenerate: (slug: string) => void;
+  onRegenerate: (slug: string, redraft?: RedraftOptions) => void;
   onRemove: (slug: string) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -502,7 +526,7 @@ function TodayView(props: {
                   entry={e}
                   drafting={props.drafting.has(e.slug)}
                   onChange={props.onUpdate}
-                  onRegenerate={() => props.onRegenerate(e.slug)}
+                  onRegenerate={(r) => props.onRegenerate(e.slug, r)}
                 />
               </div>
             )}

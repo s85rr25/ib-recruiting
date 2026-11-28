@@ -58,4 +58,7 @@ export type DraftParts = z.infer<typeof DraftSchema>;
 export const DraftRequestSchema = z.object({
   profile: ProfileInputSchema,
   analysis: AnalysisSchema,
+  // Set on a redraft: Hayden's optional note ("shorter", "ask about golf") and the draft being replaced.
+  instructions: z.string().max(500).optional(),
+  previousBody: z.string().max(5000).optional(),
 });

@@ -85,12 +85,19 @@ export async function analyzeProfile(profile: ProfileInput, model = DEFAULT_MODE
 export async function draftEmail(
   profile: ProfileInput,
   analysis: Analysis,
-  opts: { model?: string; avoid?: string[] } = {},
+  opts: { model?: string; avoid?: string[]; instructions?: string; previousBody?: string } = {},
 ): Promise<ClaudeResult<DraftParts>> {
   const model = opts.model ?? DEFAULT_MODEL;
-  const avoid = opts.avoid?.length
-    ? `\n\nThe personal paragraph must not reuse phrasing from these recent ones:\n${opts.avoid.map((p) => `<recent>${p}</recent>`).join("\n")}`
-    : "";
+  let extra = "";
+  if (opts.avoid?.length) {
+    extra += `\n\nThe personal paragraph must not reuse phrasing from these recent ones:\n${opts.avoid.map((p) => `<recent>${p}</recent>`).join("\n")}`;
+  }
+  if (opts.previousBody) {
+    extra += `\n\nThis is a redraft. Write a noticeably different version from this previous draft:\n<previous_draft>\n${opts.previousBody}\n</previous_draft>`;
+  }
+  if (opts.instructions?.trim()) {
+    extra += `\n\nHayden's note for this redraft (follow it, within the rules above):\n<hayden_note>${opts.instructions.trim()}</hayden_note>`;
+  }
   const res = await getClient().beta.messages.parse({
     model,
     max_tokens: 16000,
@@ -100,7 +107,7 @@ export async function draftEmail(
     messages: [
       {
         role: "user",
-        content: `<analysis>\n${JSON.stringify(analysis, null, 2)}\n</analysis>\n\n${profileMessage(profile)}${avoid}`,
+        content: `<analysis>\n${JSON.stringify(analysis, null, 2)}\n</analysis>\n\n${profileMessage(profile)}${extra}`,
       },
     ],
   });
