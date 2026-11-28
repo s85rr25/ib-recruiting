@@ -239,6 +239,15 @@ function ProfileView(props: {
   const a = result?.analysis;
   const entry = props.entries.find((e) => e.slug === slug);
   const blocked = result?.contacted.status === "contacted";
+  const shown = record?.override ?? result?.score;
+
+  const saveOverride = async (override: Score | null) => {
+    if (!record?.result.score) return;
+    const rec: ProfileRecord = { ...record, override: override ?? undefined };
+    await saveRecord(rec);
+    setRecord(rec);
+    if (entry) props.onUpdate({ ...entry, score: (override ?? record.result.score).total });
+  };
 
   return (
     <div className="pad">
@@ -270,7 +279,7 @@ function ProfileView(props: {
         </button>
       )}
 
-      {a && result?.score && (
+      {a && result?.score && shown && (
         <>
           <h2>{a.full_name}</h2>
           <p className="muted">
@@ -286,7 +295,7 @@ function ProfileView(props: {
               </button>
             </p>
           )}
-          <ScoreCard score={result.score} />
+          <ScoreCard score={shown} edited={Boolean(record?.override)} onSave={saveOverride} />
 
           <h3>Shared hooks</h3>
           {a.hooks.length === 0 && <p className="muted">None found.</p>}
@@ -317,7 +326,7 @@ function ProfileView(props: {
             {!entry && (
               <button
                 className="primary"
-                disabled={blocked || result.score.notIb}
+                disabled={blocked || shown.notIb}
                 onClick={() =>
                   props.onAdd({
                     slug,
@@ -326,7 +335,7 @@ function ProfileView(props: {
                     firm: a.firm,
                     title: a.current_title,
                     email: a.contact_email || undefined,
-                    score: result.score!.total,
+                    score: shown.total,
                     addedAt: new Date().toISOString(),
                     sent: false,
                   })
@@ -369,15 +378,104 @@ function ContactedBanner({ contacted }: { contacted: Contacted }) {
   );
 }
 
-function ScoreCard({ score }: { score: Score }) {
-  if (score.notIb) return <div className="banner bad">Not currently an investment banker. Score 0.</div>;
-  const rows: [string, number, number][] = [
-    ["Team", score.team, 30],
-    ["City", score.city, 20],
-    ["Seniority", score.seniority, 20],
-    ["Hooks", score.hooks, 30],
-  ];
+const SCORE_PARTS = [
+  { key: "team", label: "Team", max: 30 },
+  { key: "city", label: "City", max: 20 },
+  { key: "seniority", label: "Seniority", max: 20 },
+  { key: "hooks", label: "Hooks", max: 30 },
+] as const;
+type PartKey = (typeof SCORE_PARTS)[number]["key"];
+
+const clamp = (v: number, max: number) => Math.min(max, Math.max(0, Math.round(Number.isFinite(v) ? v : 0)));
+
+function ScoreEditor({ score, onSave, onCancel }: { score: Score; onSave: (s: Score) => void; onCancel: () => void }) {
+  const [parts, setParts] = useState<Record<PartKey, number>>({
+    team: score.team,
+    city: score.city,
+    seniority: score.seniority,
+    hooks: score.hooks,
+  });
+  // The total follows the parts until Hayden types his own.
+  const [total, setTotal] = useState<number | null>(score.total === score.team + score.city + score.seniority + score.hooks ? null : score.total);
+  const sum = parts.team + parts.city + parts.seniority + parts.hooks;
+
   return (
+    <div className="score edit">
+      <div className="bars">
+        {SCORE_PARTS.map(({ key, label, max }) => (
+          <label key={key} className="part">
+            <span>{label}</span>
+            <input
+              type="number"
+              min={0}
+              max={max}
+              value={parts[key]}
+              onChange={(e) => setParts({ ...parts, [key]: clamp(Number(e.target.value), max) })}
+            />
+            <span className="num">/ {max}</span>
+          </label>
+        ))}
+        <label className="part">
+          <span>Total</span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={total ?? sum}
+            onChange={(e) => setTotal(clamp(Number(e.target.value), 100))}
+          />
+          <span className="num">{total === null ? "sum" : <button className="link" onClick={() => setTotal(null)}>use sum</button>}</span>
+        </label>
+        <div className="row">
+          <button className="primary" onClick={() => onSave({ ...parts, total: total ?? sum, notIb: false })}>
+            Save score
+          </button>
+          <button onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ScoreCard({ score, edited, onSave }: { score: Score; edited: boolean; onSave: (s: Score | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    return (
+      <ScoreEditor
+        score={score}
+        onCancel={() => setEditing(false)}
+        onSave={(s) => {
+          onSave(s);
+          setEditing(false);
+        }}
+      />
+    );
+  }
+  const controls = (
+    <div className="score-controls">
+      {edited && <span className="tag">Edited by you</span>}
+      <button className="link" onClick={() => setEditing(true)}>
+        Edit score
+      </button>
+      {edited && (
+        <button className="link" onClick={() => onSave(null)}>
+          Reset to Claude&apos;s score
+        </button>
+      )}
+    </div>
+  );
+  if (score.notIb) {
+    return (
+      <>
+        <div className="banner bad">Not currently an investment banker. Score 0.</div>
+        {controls}
+      </>
+    );
+  }
+  const rows: [string, number, number][] = SCORE_PARTS.map(({ key, label, max }) => [label, score[key], max]);
+  return (
+    <>
+    {controls}
     <div className="score">
       <div className="total">{score.total}</div>
       <div className="bars">
@@ -394,6 +492,7 @@ function ScoreCard({ score }: { score: Score }) {
         ))}
       </div>
     </div>
+    </>
   );
 }
 

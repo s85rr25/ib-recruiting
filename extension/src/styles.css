@@ -82,3 +82,7 @@ label.check input { width: auto; }
 button.link { border: 0; background: none; color: var(--accent); padding: 0 2px; }
 .redraft { display: flex; gap: 6px; margin: 10px 0 4px; }
 .redraft input { flex: 1; }
+.score-controls { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 8px; }
+.score.edit .bars { gap: 6px; }
+.part { display: grid; grid-template-columns: 72px 1fr 64px; gap: 8px; align-items: center; margin: 0; font-weight: 400; }
+.part input { padding: 4px 6px; }

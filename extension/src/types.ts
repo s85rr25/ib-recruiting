@@ -30,7 +30,14 @@ export type AnalyzeResponse = { contacted: Contacted; analysis?: Analysis; score
 export type Draft = { subject: string; body: string; similarity: number; tooSimilar: boolean };
 
 /** Everything known about one scored profile, cached by LinkedIn slug. */
-export type ProfileRecord = { slug: string; profile: Profile; result: AnalyzeResponse; scoredAt: string };
+export type ProfileRecord = {
+  slug: string;
+  profile: Profile;
+  result: AnalyzeResponse;
+  scoredAt: string;
+  /** Hayden's manual score, replacing Claude's until he resets it or rescores. */
+  override?: Score;
+};
 
 /** A person added to today's list. */
 export type Entry = {
