@@ -1,0 +1,16 @@
+{
+  "name": "ib-recruiting",
+  "private": true,
+  "description": "Coffee chat sourcing for investment banking recruiting: a Chrome extension that scores LinkedIn profiles and a web app that drafts personalized emails.",
+  "workspaces": [
+    "web",
+    "extension"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web && npm run build -w extension",
+    "typecheck": "npm run typecheck -w web && npm run typecheck -w extension",
+    "test": "npm test -w web",
+    "compare-models": "npm run compare-models -w web"
+  }
+}

@@ -1,0 +1,99 @@
+# ib-recruiting
+
+Coffee chat sourcing for investment banking recruiting. A Chrome extension scores the LinkedIn profile you have open, checks it against your outreach sheet so you never email someone twice, and drafts a personalized cold email with Claude.
+
+**Phase 1 (this version): the core loop.** Open a profile, see the score and shared hooks, add the person to today's list, then copy the drafted email into Gmail and schedule it by hand. The ranked dashboard, sheet logging and automatic sending come in phase 2.
+
+## How it fits together
+
+```
+LinkedIn tab ──(you open a profile)──> extension side panel ──> web/ API (localhost:3000)
+                                                                 ├─ Claude: extract role, team, city, hooks; draft email
+                                                                 └─ Google Sheets (read only): already contacted?
+```
+
+- `extension/`: Chrome extension (Manifest V3, React). Reads only the profile page you open. It never clicks, scrolls or crawls LinkedIn.
+- `web/`: Next.js app. API routes call Claude and read the sheet. Keeps the Claude key off the extension.
+- `web/lib/hayden.ts`: Hayden's background, hook weights, the subject line and the example email. Edit this to change what counts as a match.
+
+## Setup
+
+You need Node 20 or newer and Chrome.
+
+### 1. Install
+
+```bash
+npm install
+```
+
+### 2. Claude API key
+
+Create a key at [platform.claude.com](https://platform.claude.com), add credits, and set a monthly spend limit.
+
+### 3. Google service account (read access to the sheet)
+
+The server reads every tab of the tracking sheet to find people you've already contacted. It never writes to it in phase 1.
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project. Use a personal Google account if Berkeley's account won't let you create one.
+2. Enable the **Google Sheets API**.
+3. Under **IAM & Admin → Service accounts**, create a service account, then **Keys → Add key → JSON**. Save the file as `web/service-account.json`. It's gitignored.
+4. Open the sheet, click **Share**, and add the service account's `client_email` (from the JSON file) as a **Viewer**.
+
+### 4. Configure the server
+
+```bash
+cp web/.env.example web/.env.local
+```
+
+Fill in `ANTHROPIC_API_KEY` and `EXTENSION_TOKEN`. For the token, run `openssl rand -hex 24` and paste the result. `SHEET_ID` and `GOOGLE_SERVICE_ACCOUNT_FILE` are already set.
+
+```bash
+npm run dev
+```
+
+Open http://localhost:3000. All three checks should show ✓.
+
+### 5. Load the extension
+
+```bash
+npm run build -w extension
+```
+
+1. Go to `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and pick the `extension/dist` folder.
+3. Pin **Coffee Chat Sourcer** and click it to open the side panel.
+4. In **Settings**, paste the same `EXTENSION_TOKEN` and click **Save and test connection**. It should show the number of LinkedIn profiles found in the sheet.
+
+After changing extension code, run `npm run build -w extension` again and click the reload icon on `chrome://extensions`.
+
+## Daily use
+
+1. Search LinkedIn as usual and open a banker's profile.
+2. The side panel scores it automatically: team, city, seniority and shared hooks, each hook quoting the profile line it came from. If the person is already in the sheet, it says so and blocks adding them.
+3. Click **Add to today**. The counter goes up and Claude drafts the email.
+4. Edit the draft if needed, then use **Copy subject** and **Copy email**, paste into Gmail, attach the resume, and schedule it.
+5. Tick **Scheduled in Gmail**. The **Today** tab lists everyone added today, ranked by score.
+
+## Phase 1 gate: pick the model
+
+Every scored profile is saved to `web/data/profiles/`, which is gitignored and never leaves the laptop. After scoring at least 10 profiles, run:
+
+```bash
+npm run compare-models
+```
+
+This runs the same profiles through Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 and writes `web/data/compare-<timestamp>.md`, with the drafts side by side and the cost per contact. It makes real API calls: about 30 to 60 cents for 10 profiles. Pick the cheapest model whose drafts Hayden would send, and set `CLAUDE_MODEL` in `web/.env.local`.
+
+## Development
+
+```bash
+npm test            # unit tests: dedupe, scoring, similarity
+npm run typecheck   # both apps
+npm run build       # both apps
+```
+
+## Privacy
+
+- Captured profiles and drafts stay in `web/data/` on the laptop and are gitignored.
+- The service account key and `.env.local` are gitignored.
+- Profile text is sent only to Claude, for analysis and drafting.
