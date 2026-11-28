@@ -1,5 +1,6 @@
-// Phase 1 model comparison: run the same saved profiles through each model, then write a
-// side-by-side report so Hayden can pick the cheapest model whose drafts he'd actually send.
+// Model comparison: run the same saved profiles through several setups (which model scores,
+// which one drafts), then write a side-by-side report so Hayden can pick the cheapest setup
+// whose hooks are right and whose drafts he'd actually send.
 //
 //   npm run compare-models              # first 10 profiles in web/data/profiles
 //   npm run compare-models -- --limit 5
@@ -26,6 +27,14 @@ const MODELS: Record<string, { input: number; output: number }> = {
   "claude-haiku-5-5": { input: 0.1, output: 0.5 },
 };
 
+// Setups to compare: which model scores the profile, which one writes the email.
+const SETUPS = [
+  { name: "Haiku scores, Sonnet drafts (default)", analyze: "claude-haiku-5-5", draft: "claude-sonnet-5-5" },
+  { name: "Haiku for both", analyze: "claude-haiku-5-5", draft: "claude-haiku-5-5" },
+  { name: "Sonnet for both", analyze: "claude-sonnet-5-5", draft: "claude-sonnet-5-5" },
+  { name: "Opus for both", analyze: "claude-opus-5-5", draft: "claude-opus-5-5" },
+];
+
 type Usage = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null };
 
 function cost(model: string, u: Usage): number {
@@ -42,45 +51,61 @@ if (profiles.length === 0) {
   process.exit(1);
 }
 
-const totals: Record<string, { cost: number; n: number; errors: number }> = {};
+type Totals = { score: number; draft: number; n: number; errors: number };
+const totals: Record<string, Totals> = {};
 const sections: string[] = [];
+type Analyzed = Awaited<ReturnType<typeof analyzeProfile>>;
 
 for (const profile of profiles) {
   console.log(`\n${profile.name}`);
   const parts = [`## ${profile.name}\n\n${profile.url}\n`];
-  for (const model of Object.keys(MODELS)) {
-    const t = (totals[model] ??= { cost: 0, n: 0, errors: 0 });
+  // Score once per model and reuse it across setups that share the scoring model.
+  const analyses = new Map<string, Analyzed | Error>();
+  for (const setup of SETUPS) {
+    const t = (totals[setup.name] ??= { score: 0, draft: 0, n: 0, errors: 0 });
     try {
-      const a = await analyzeProfile(profile, model);
-      const d = await draftEmail(profile, a.value, { model });
-      const c = cost(model, a.usage) + cost(model, d.usage);
-      t.cost += c;
+      if (!analyses.has(setup.analyze)) {
+        analyses.set(
+          setup.analyze,
+          await analyzeProfile(profile, setup.analyze).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
+        );
+      }
+      const a = analyses.get(setup.analyze)!;
+      if (a instanceof Error) throw a;
+      const d = await draftEmail(profile, a.value, { model: setup.draft });
+      const scoreCost = cost(setup.analyze, a.usage);
+      const draftCost = cost(setup.draft, d.usage);
+      t.score += scoreCost;
+      t.draft += draftCost;
       t.n += 1;
       const s = scoreAnalysis(a.value);
       const hooks = a.value.hooks.map((h) => `${h.label} (${h.strength}): "${h.evidence}"`).join("; ") || "none";
       parts.push(
-        `### ${model}\n\nScore ${s.total} · ${a.value.current_title}, ${a.value.team} · ${a.value.city} · $${c.toFixed(4)}\n\nHooks: ${hooks}\n\n**${subjectFor(a.value.firm)}**\n\n\`\`\`\n${assembleEmail(a.value.first_name, d.value)}\n\`\`\`\n`,
+        `### ${setup.name}\n\nScore ${s.total} · ${a.value.firm} · ${a.value.current_title}, ${a.value.team} · ${a.value.city} · scoring $${scoreCost.toFixed(4)}, drafting $${draftCost.toFixed(4)}\n\nHooks: ${hooks}\n\n**${subjectFor(a.value.firm)}**\n\n\`\`\`\n${assembleEmail(a.value.first_name, d.value)}\n\`\`\`\n`,
       );
-      console.log(`  ${model}: score ${s.total}, $${c.toFixed(4)}`);
+      console.log(`  ${setup.name}: score ${s.total}, $${(scoreCost + draftCost).toFixed(4)}`);
     } catch (err) {
       t.errors += 1;
-      parts.push(`### ${model}\n\nFailed: ${err instanceof Error ? err.message : String(err)}\n`);
-      console.log(`  ${model}: failed`);
+      parts.push(`### ${setup.name}\n\nFailed: ${err instanceof Error ? err.message : String(err)}\n`);
+      console.log(`  ${setup.name}: failed`);
     }
   }
   sections.push(parts.join("\n"));
 }
 
+// Monthly estimate: about 80 profiles scored and 50 emails drafted a day, 30 days.
 const summary = [
-  "| Model | Avg cost per contact | Projected per month (50 a day) | Failures |",
-  "| --- | --- | --- | --- |",
-  ...Object.entries(totals).map(([m, t]) => {
-    const avg = t.n ? t.cost / t.n : 0;
-    return `| ${m} | $${avg.toFixed(4)} | $${(avg * 50 * 30).toFixed(0)} | ${t.errors} |`;
+  "| Setup | Scoring per profile | Drafting per email | Projected per month | Failures |",
+  "| --- | --- | --- | --- | --- |",
+  ...SETUPS.map(({ name }) => {
+    const t = totals[name];
+    const s = t?.n ? t.score / t.n : 0;
+    const d = t?.n ? t.draft / t.n : 0;
+    return `| ${name} | $${s.toFixed(4)} | $${d.toFixed(4)} | $${((s * 80 + d * 50) * 30).toFixed(0)} | ${t?.errors ?? 0} |`;
   }),
 ].join("\n");
 
-const report = `# Model comparison, ${new Date().toISOString().slice(0, 10)}\n\n${profiles.length} profiles. Cost covers scoring plus drafting; follow-ups and profiles scored but not added are extra.\n\n${summary}\n\n${sections.join("\n")}`;
+const report = `# Model comparison, ${new Date().toISOString().slice(0, 10)}\n\n${profiles.length} profiles. The monthly projection assumes about 80 profiles scored and 50 emails drafted a day; follow-ups are extra.\n\n${summary}\n\n${sections.join("\n")}`;
 const out = path.join(process.cwd(), "data", `compare-${Date.now()}.md`);
 await mkdir(path.dirname(out), { recursive: true });
 await writeFile(out, report);

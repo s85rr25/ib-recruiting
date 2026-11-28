@@ -37,7 +37,7 @@ export const draft = (s: Settings, profile: Profile, analysis: Analysis, redraft
 
 export type Health = {
   ok: boolean;
-  model: string;
+  models?: { analyze: string; draft: string };
   claudeKey: boolean;
   sheet: { ok: boolean; contacts?: number; error?: string };
 };

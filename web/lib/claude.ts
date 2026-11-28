@@ -8,7 +8,14 @@ function getClient(): Anthropic {
   return (client ??= new Anthropic());
 }
 
-export const DEFAULT_MODEL = process.env.CLAUDE_MODEL || "claude-opus-5-5";
+// Scoring runs on every profile Hayden opens, so it uses a cheap model; drafting runs only for
+// people he adds and has to sound like him, so it uses a stronger one. Override either in .env.local.
+export const ANALYZE_MODEL = process.env.CLAUDE_ANALYZE_MODEL || "claude-haiku-5-5";
+export const DRAFT_MODEL = process.env.CLAUDE_DRAFT_MODEL || "claude-sonnet-5-5";
+
+if (process.env.CLAUDE_MODEL) {
+  console.warn("CLAUDE_MODEL is no longer used. Set CLAUDE_ANALYZE_MODEL and CLAUDE_DRAFT_MODEL instead.");
+}
 
 export class ClaudeRefusalError extends Error {}
 
@@ -70,7 +77,7 @@ function profileMessage(profile: ProfileInput): string {
   return `<profile url="${profile.url}" name="${profile.name}">\n${profile.text}\n</profile>`;
 }
 
-export async function analyzeProfile(profile: ProfileInput, model = DEFAULT_MODEL): Promise<ClaudeResult<Analysis>> {
+export async function analyzeProfile(profile: ProfileInput, model = ANALYZE_MODEL): Promise<ClaudeResult<Analysis>> {
   const res = await getClient().beta.messages.parse({
     model,
     max_tokens: 16000,
@@ -89,7 +96,7 @@ export async function draftEmail(
   analysis: Analysis,
   opts: { model?: string; avoid?: string[]; instructions?: string; previousBody?: string } = {},
 ): Promise<ClaudeResult<DraftParts>> {
-  const model = opts.model ?? DEFAULT_MODEL;
+  const model = opts.model ?? DRAFT_MODEL;
   let extra = "";
   if (opts.avoid?.length) {
     extra += `\n\nThe personal paragraph must not reuse phrasing from these recent ones:\n${opts.avoid.map((p) => `<recent>${p}</recent>`).join("\n")}`;

@@ -82,7 +82,12 @@ Every scored profile is saved to `web/data/profiles/`, which is gitignored and n
 npm run compare-models
 ```
 
-This runs the same profiles through Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5 and writes `web/data/compare-<timestamp>.md`, with the drafts side by side and the cost per contact. It makes real API calls: about 30 to 60 cents for 10 profiles. Pick the cheapest model whose drafts Hayden would send, and set `CLAUDE_MODEL` in `web/.env.local`.
+Scoring and drafting use separate models, set in `web/.env.local`:
+
+- `CLAUDE_ANALYZE_MODEL` scores every profile opened. The default, `claude-haiku-5-5`, is the cheapest.
+- `CLAUDE_DRAFT_MODEL` writes emails for people added. The default is `claude-sonnet-5-5`.
+
+The comparison runs the same profiles through four setups: Haiku scoring with Sonnet drafting, Haiku for both, Sonnet for both, and Opus for both. It writes `web/data/compare-<timestamp>.md` with the hooks and drafts side by side, the cost per profile, and a monthly projection. It makes real API calls, roughly $1 for 10 profiles, mostly from the Opus runs. Pick the cheapest setup whose hooks are right and whose drafts Hayden would send.
 
 ## Development
 

@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL } from "@/lib/claude.ts";
+import { ANALYZE_MODEL, DRAFT_MODEL } from "@/lib/claude.ts";
 import { sheetConfigured } from "@/lib/sheet.ts";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,8 @@ export default function Home() {
             {ok ? "✓" : "✗"} {label} {ok ? "configured" : "missing. See web/.env.example"}
           </li>
         ))}
-        <li>Model: {DEFAULT_MODEL}</li>
+        <li>Scoring model: {ANALYZE_MODEL}</li>
+        <li>Drafting model: {DRAFT_MODEL}</li>
       </ul>
     </main>
   );

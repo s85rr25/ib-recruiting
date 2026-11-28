@@ -597,7 +597,8 @@ function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Se
       {check && (
         <ul className="checks">
           <li>{check.claudeKey ? "✓" : "✗"} Claude API key</li>
-          <li>Model: {check.model}</li>
+          <li>Scoring model: {check.models?.analyze}</li>
+          <li>Drafting model: {check.models?.draft}</li>
           <li>
             {check.sheet.ok ? "✓" : "✗"} Google Sheet{" "}
             {check.sheet.ok ? `(${check.sheet.contacts} LinkedIn profiles found)` : `: ${check.sheet.error}`}

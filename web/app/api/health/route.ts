@@ -1,4 +1,4 @@
-import { DEFAULT_MODEL } from "@/lib/claude.ts";
+import { ANALYZE_MODEL, DRAFT_MODEL } from "@/lib/claude.ts";
 import { json, preflight, requireToken } from "@/lib/http.ts";
 import { getContactedIndex, sheetConfigured } from "@/lib/sheet.ts";
 
@@ -23,5 +23,10 @@ export async function GET(req: Request) {
       sheet = { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
-  return json({ ok: true, model: DEFAULT_MODEL, claudeKey: Boolean(process.env.ANTHROPIC_API_KEY), sheet });
+  return json({
+    ok: true,
+    models: { analyze: ANALYZE_MODEL, draft: DRAFT_MODEL },
+    claudeKey: Boolean(process.env.ANTHROPIC_API_KEY),
+    sheet,
+  });
 }
