@@ -1,20 +1,32 @@
 # ib-recruiting
 
-Coffee chat sourcing for investment banking recruiting. A Chrome extension scores the LinkedIn profile you have open, checks it against your outreach sheet so you never email someone twice, and drafts a personalized cold email with Claude.
-
-**Phase 1 (this version): the core loop.** Open a profile, see the score and shared hooks, add the person to today's list, then copy the drafted email into Gmail and schedule it by hand. The ranked dashboard, sheet logging and automatic sending come in phase 2.
+Coffee chat sourcing for investment banking recruiting. A Chrome extension scores the LinkedIn profile you have open and checks it against every tab of your outreach sheet so you never email someone twice. A dashboard ranks the people you added, lets you edit each Claude-written email, and saves it to your Gmail drafts, where you proofread it and schedule it yourself.
 
 ## How it fits together
 
 ```
-LinkedIn tab ──(you open a profile)──> extension side panel ──> web/ API (localhost:3000)
-                                                                 ├─ Claude: extract role, team, city, hooks; draft email
-                                                                 └─ Google Sheets (read only): already contacted?
+LinkedIn tab ──> extension side panel ──┐
+                                        ├──> web/ (Vercel): API + dashboard ──> Claude (score, draft)
+dashboard page (new tab) ───────────────┘          │                     ├─> Supabase (contacts, profile)
+                                                   │                     └─> Google Sheet: read every tab,
+Gmail drafts <── Apps Script in Hayden's account <─┘                         write only the Tool tab
 ```
 
-- `extension/`: Chrome extension (Manifest V3, React). Reads only the profile page you open. It waits for you to scroll Experience and Education into view, expands "…see more" descriptions in place, and never scrolls, follows links or crawls LinkedIn.
-- `web/`: Next.js app. API routes call Claude and read the sheet. Keeps the Claude key off the extension.
-- `web/lib/hayden.ts`: Hayden's background, hook weights, the subject line and the example email. Edit this to change what counts as a match.
+- `extension/`: Chrome side panel. Scores the open profile, shows the breakdown and hooks, and adds the person to today's list. Reads only the profile page you open; never crawls LinkedIn.
+- `web/`: Next.js. The dashboard (`/`), Hayden's editable profile (`/profile`), and the API.
+- `apps-script/`: runs in Hayden's Google account and saves approved emails to his Gmail **drafts**. Nothing is ever sent automatically.
+- `supabase/schema.sql`: the one database table.
+
+## Scoring (out of 100)
+
+| Part | Points |
+| --- | --- |
+| Team (30) | Tech or consumer 30 · every other group (DCM, ECM, regional, restructuring, generalist…) 15 · healthcare or biotech: the whole score is 0 |
+| City (20) | From the current Experience entry's location, not the headline. SF Bay Area 20 · New York 15 · Los Angeles 10 · anywhere else 0 |
+| Seniority (20) | Analyst 20 · Associate 15 · VP 10 · Director 6 · MD 3 · intern 5 |
+| Hooks (30) | What he shares with the person, using the points set on the Profile page. Medium matches get 60%, weak 30% |
+
+Hayden can override any score on the side panel or the dashboard.
 
 ## Setup
 
@@ -26,32 +38,21 @@ You need Node 20 or newer and Chrome.
 npm install
 ```
 
-### 2. Claude API key
+### 2. Accounts and keys
 
-Create a key at [platform.claude.com](https://platform.claude.com), add credits, and set a monthly spend limit.
+1. **Claude**: create a key at [platform.claude.com](https://platform.claude.com) and set a monthly spend limit.
+2. **Google service account**: in [Google Cloud Console](https://console.cloud.google.com) enable the **Google Sheets API**, create a service account, and download a JSON key. Share the sheet with its `client_email` as **Editor**. The tool reads every tab and writes only to the **Tool** tab; the tab name is fixed in code so it can't write anywhere else.
+3. **Supabase** (for the hosted version): create a free project at [supabase.com](https://supabase.com), open **SQL Editor**, paste [`supabase/schema.sql`](supabase/schema.sql) and run it. Copy the project URL and the `service_role` key from **Project Settings → API**.
 
-### 3. Google service account (read access to the sheet)
+### 3. Deploy to Vercel
 
-The server reads every tab of the tracking sheet to find people you've already contacted. It never writes to it in phase 1.
+1. At [vercel.com](https://vercel.com), import the GitHub repo. Set **Root Directory** to `web`.
+2. Add the environment variables from [`web/.env.example`](web/.env.example). For the Google key, use `GOOGLE_SERVICE_ACCOUNT_JSON` and paste the whole JSON file as the value.
+3. Deploy, open the site, and log in with `DASHBOARD_PASSWORD`.
 
-1. In [Google Cloud Console](https://console.cloud.google.com), create a project. Use a personal Google account if Berkeley's account won't let you create one.
-2. Enable the **Google Sheets API**.
-3. Under **IAM & Admin → Service accounts**, create a service account, then **Keys → Add key → JSON**. Save the file as `web/service-account.json`. It's gitignored.
-4. Open the sheet, click **Share**, and add the service account's `client_email` (from the JSON file) as a **Viewer**.
+### 4. Gmail drafts
 
-### 4. Configure the server
-
-```bash
-cp web/.env.example web/.env.local
-```
-
-Fill in `ANTHROPIC_API_KEY` and `EXTENSION_TOKEN`. For the token, run `openssl rand -hex 24` and paste the result. `SHEET_ID` and `GOOGLE_SERVICE_ACCOUNT_FILE` are already set.
-
-```bash
-npm run dev
-```
-
-Open http://localhost:3000. All three checks should show ✓.
+Follow [`apps-script/README.md`](apps-script/README.md), signed in as Hayden's @berkeley.edu account.
 
 ### 5. Load the extension
 
@@ -59,46 +60,42 @@ Open http://localhost:3000. All three checks should show ✓.
 npm run build -w extension
 ```
 
-1. Go to `chrome://extensions` and turn on **Developer mode**.
-2. Click **Load unpacked** and pick the `extension/dist` folder.
-3. Pin **Coffee Chat Sourcer** and click it to open the side panel.
-4. In **Settings**, paste the same `EXTENSION_TOKEN` and click **Save and test connection**. It should show the number of LinkedIn profiles found in the sheet.
+1. Go to `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick `extension/dist`.
+2. Open the side panel. In **Settings**, set the server URL to the Vercel address, paste `EXTENSION_TOKEN`, and click **Save and test connection**. Chrome asks to allow the Vercel site once.
 
-After changing extension code, run `npm run build -w extension` again and click the reload icon on `chrome://extensions`.
+### Running on the laptop instead
+
+Copy `web/.env.example` to `web/.env.local`, leave the Supabase values empty (data is kept in `web/data/db`), and run `npm run dev`. The dashboard is at http://localhost:3000.
 
 ## Daily use
 
-1. Search LinkedIn as usual and open a banker's profile.
-2. The side panel scores it automatically: team, city, seniority and shared hooks, each hook quoting the profile line it came from. If the person is already in the sheet, it says so and blocks adding them.
-3. Click **Add to today**. The counter goes up and Claude drafts the email.
-4. Edit the draft if needed, then use **Copy subject** and **Copy email**, paste into Gmail, attach the resume, and schedule it.
-5. Tick **Scheduled in Gmail**. The **Today** tab lists everyone added today, ranked by score.
+1. Open a banker's LinkedIn profile. The side panel scores it and blocks anyone already on any tab of the sheet.
+2. **Add to today**. Claude drafts the email in the background and the person is added to the Tool tab.
+3. Open the dashboard: everyone added today, ranked by score. Edit the email (or **Redraft** with a note), add their email address, and press **Save to Gmail drafts**.
+4. Within 5 minutes the draft is in Gmail with the resume attached. Proofread it there and **Schedule send**.
+5. Once it's sent, the Tool tab gets the date. If there's no reply after a week, a follow-up appears under **Follow-ups**: write it, edit it, and approve it, and it's saved as a reply draft in the same thread. A reply stops all follow-ups.
+6. **My profile** holds Hayden's background and the hooks he wants matched, with their points. Changes apply to every score and draft from then on.
 
-## Phase 1 gate: pick the model
+## Picking the models
 
-Every scored profile is saved to `web/data/profiles/`, which is gitignored and never leaves the laptop. After scoring at least 10 profiles, run:
+Scoring uses `CLAUDE_ANALYZE_MODEL` (default `claude-haiku-5-5`), drafting `CLAUDE_DRAFT_MODEL` (default `claude-sonnet-5-5`). To compare setups on profiles you've scored:
 
 ```bash
 npm run compare-models
 ```
 
-Scoring and drafting use separate models, set in `web/.env.local`:
-
-- `CLAUDE_ANALYZE_MODEL` scores every profile opened. The default, `claude-haiku-5-5`, is the cheapest.
-- `CLAUDE_DRAFT_MODEL` writes emails for people added. The default is `claude-sonnet-5-5`.
-
-The comparison runs the same profiles through three setups: Haiku scoring with Sonnet drafting, Haiku for both, and Sonnet for both. Add `-- --with-opus` to include Opus, which costs several times more. It writes `web/data/compare-<timestamp>.md` with the hooks and drafts side by side, the cost per profile, and a monthly projection. The report updates after every profile, so stopping early with Ctrl+C keeps what's done. It makes real API calls, roughly 40 cents for 10 profiles without Opus. Pick the cheapest setup whose hooks are right and whose drafts Hayden would send.
+It writes `web/data/compare-<timestamp>.md` with hooks, drafts, cost per profile and a monthly projection. Add `-- --with-opus` to include Opus. It makes real API calls (roughly 40 cents for 10 profiles without Opus).
 
 ## Development
 
 ```bash
-npm test            # unit tests: dedupe, scoring, similarity
+npm test            # unit tests: dedupe, scoring, follow-ups, similarity
 npm run typecheck   # both apps
 npm run build       # both apps
 ```
 
 ## Privacy
 
-- Captured profiles and drafts stay in `web/data/` on the laptop and are gitignored.
-- The service account key and `.env.local` are gitignored.
+- The service account key and `.env.local` are gitignored. On Vercel, secrets live in environment variables.
+- The Supabase table has row-level security on and no public access; only the server's service key can read it.
 - Profile text is sent only to Claude, for analysis and drafting.

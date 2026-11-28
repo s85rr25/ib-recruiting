@@ -1,28 +1,34 @@
-import { HOOK_WEIGHTS } from "./hayden.ts";
+import { DEFAULT_HAYDEN, type Hayden } from "./hayden.ts";
 import type { Analysis } from "./schemas.ts";
 
 // Score out of 100: team 30 + city 20 + seniority 20 + hooks 30.
-const TEAM_POINTS: Record<Analysis["team_category"], number> = {
-  tech_ma: 30,
-  tmt_coverage: 25,
-  ma_generalist: 15,
-  other_group: 10,
-  unknown: 5,
+// Tech and consumer groups get full team points, healthcare and biotech score 0 overall,
+// every other group (DCM, ECM, regional, restructuring, generalist M&A...) gets half.
+const TEAM_POINTS: Record<string, number> = {
+  tech: 30,
+  consumer: 30,
+  healthcare: 0,
+  other_group: 15,
+  unknown: 15,
 };
 
-const CITY_POINTS: Record<Analysis["city_region"], number> = {
+// SF > NY > LA > anywhere else. The city is the current Experience entry's location.
+const CITY_POINTS: Record<string, number> = {
   sf_bay: 20,
-  la: 15,
   ny: 15,
-  other: 5,
-  unknown: 5,
+  la: 10,
+  other: 0,
+  unknown: 0,
 };
 
-const LEVEL_POINTS: Record<Analysis["role_level"], number> = {
+// Analysts > associates > VPs > directors > MDs.
+const LEVEL_POINTS: Record<string, number> = {
   analyst: 20,
-  associate: 12,
+  associate: 15,
+  vp: 10,
+  director: 6,
+  md: 3,
   intern: 5,
-  vp_plus: 3,
   other: 0,
 };
 
@@ -36,21 +42,27 @@ export type ScoreBreakdown = {
   seniority: number;
   hooks: number;
   notIb: boolean;
+  /** Why the whole score is 0 even though they're a banker, e.g. a healthcare group. */
+  excluded?: string;
 };
 
-export function scoreAnalysis(a: Analysis): ScoreBreakdown {
-  if (!a.is_investment_banker) {
-    return { total: 0, team: 0, city: 0, seniority: 0, hooks: 0, notIb: true };
+export function scoreAnalysis(a: Analysis, hayden: Hayden = DEFAULT_HAYDEN): ScoreBreakdown {
+  const zero = { total: 0, team: 0, city: 0, seniority: 0, hooks: 0 };
+  if (!a.is_investment_banker) return { ...zero, notIb: true };
+  if (a.team_category === "healthcare") {
+    return { ...zero, notIb: false, excluded: "Healthcare or biotech group, so the score is 0" };
   }
+  const weights = new Map(hayden.hooks.map((h) => [h.id, h.weight]));
+  const otherWeight = weights.get("other") ?? 0;
   // Count each hook category once (the strongest instance), so two soccer lines don't double up.
   const best = new Map<string, number>();
   for (const h of a.hooks) {
-    const pts = HOOK_WEIGHTS[h.category] * STRENGTH_FACTOR[h.strength];
+    const pts = (weights.get(h.category) ?? otherWeight) * STRENGTH_FACTOR[h.strength];
     best.set(h.category, Math.max(best.get(h.category) ?? 0, pts));
   }
   const hooks = Math.min(HOOK_CAP, Math.round([...best.values()].reduce((s, p) => s + p, 0)));
-  const team = TEAM_POINTS[a.team_category];
-  const city = CITY_POINTS[a.city_region];
-  const seniority = LEVEL_POINTS[a.role_level];
+  const team = TEAM_POINTS[a.team_category] ?? TEAM_POINTS.unknown;
+  const city = CITY_POINTS[a.city_region] ?? 0;
+  const seniority = LEVEL_POINTS[a.role_level] ?? 0;
   return { total: team + city + seniority + hooks, team, city, seniority, hooks, notIb: false };
 }

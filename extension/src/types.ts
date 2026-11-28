@@ -10,7 +10,7 @@ export type Analysis = {
   first_name: string;
   firm: string;
   current_title: string;
-  role_level: "intern" | "analyst" | "associate" | "vp_plus" | "other";
+  role_level: string;
   team: string;
   team_category: string;
   city: string;
@@ -21,13 +21,11 @@ export type Analysis = {
   contact_email: string;
 };
 
-export type Score = { total: number; team: number; city: number; seniority: number; hooks: number; notIb: boolean };
+export type Score = { total: number; team: number; city: number; seniority: number; hooks: number; notIb: boolean; excluded?: string };
 
 export type Contacted = { status: "contacted" | "possible" | "new"; reasons: string[] };
 
 export type AnalyzeResponse = { contacted: Contacted; analysis?: Analysis; score?: Score };
-
-export type Draft = { subject: string; body: string; similarity: number; tooSimilar: boolean };
 
 /** Everything known about one scored profile, cached by LinkedIn slug. */
 export type ProfileRecord = {
@@ -39,19 +37,18 @@ export type ProfileRecord = {
   override?: Score;
 };
 
-/** A person added to today's list. */
+/** A person on the dashboard, as the server lists them. */
 export type Entry = {
   slug: string;
   url: string;
   name: string;
   firm: string;
   title: string;
-  email?: string;
-  score: number;
-  addedAt: string;
-  draft?: Draft;
-  draftError?: string;
-  sent: boolean;
+  score: { total: number };
+  status: "drafting" | "ready" | "error" | "queued" | "in_gmail" | "sent" | "replied";
+  day: string;
 };
 
-export type Settings = { serverUrl: string; apiToken: string; autoScore: boolean; dailyGoal: number };
+export type TodayList = { day: string; goal: number; today: number; contacts: Entry[] };
+
+export type Settings = { serverUrl: string; apiToken: string; autoScore: boolean };

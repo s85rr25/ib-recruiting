@@ -1,4 +1,5 @@
 import { ANALYZE_MODEL, DRAFT_MODEL } from "@/lib/claude.ts";
+import { storageLabel } from "@/lib/db.ts";
 import { json, preflight, requireToken } from "@/lib/http.ts";
 import { getContactedIndex, sheetConfigured } from "@/lib/sheet.ts";
 
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
     ok: true,
     models: { analyze: ANALYZE_MODEL, draft: DRAFT_MODEL },
     claudeKey: Boolean(process.env.ANTHROPIC_API_KEY),
+    storage: storageLabel(),
     sheet,
   });
 }

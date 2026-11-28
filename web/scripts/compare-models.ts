@@ -19,7 +19,8 @@ try {
 
 const { analyzeProfile, assembleEmail, draftEmail } = await import("../lib/claude.ts");
 const { scoreAnalysis } = await import("../lib/scoring.ts");
-const { loadProfiles } = await import("../lib/store.ts");
+const { getHayden, loadProfiles } = await import("../lib/store.ts");
+const hayden = await getHayden();
 const { subjectFor } = await import("../lib/hayden.ts");
 
 // $ per million tokens (input, output), Anthropic API list prices.
@@ -51,7 +52,7 @@ const limitArg = process.argv.indexOf("--limit");
 const limit = limitArg > 0 ? Number(process.argv[limitArg + 1]) : 10;
 const profiles = await loadProfiles(limit);
 if (profiles.length === 0) {
-  console.error("No saved profiles in web/data/profiles. Score some profiles with the extension first.");
+  console.error("No saved profiles yet. Score some profiles with the extension first.");
   process.exit(1);
 }
 
@@ -98,21 +99,21 @@ for (const profile of profiles) {
       if (!analyses.has(setup.analyze)) {
         analyses.set(
           setup.analyze,
-          await analyzeProfile(profile, setup.analyze).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
+          await analyzeProfile(profile, { model: setup.analyze, hayden }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))),
         );
       }
       const a = analyses.get(setup.analyze)!;
       if (a instanceof Error) throw a;
-      const d = await draftEmail(profile, a.value, { model: setup.draft });
+      const d = await draftEmail(profile, a.value, { model: setup.draft, hayden });
       const scoreCost = cost(setup.analyze, a.usage);
       const draftCost = cost(setup.draft, d.usage);
       t.score += scoreCost;
       t.draft += draftCost;
       t.n += 1;
-      const s = scoreAnalysis(a.value);
+      const s = scoreAnalysis(a.value, hayden);
       const hooks = a.value.hooks.map((h) => `${h.label} (${h.strength}): "${h.evidence}"`).join("; ") || "none";
       parts.push(
-        `### ${setup.name}\n\nScore ${s.total} · ${a.value.firm} · ${a.value.current_title}, ${a.value.team} · ${a.value.city} · scoring $${scoreCost.toFixed(4)}, drafting $${draftCost.toFixed(4)}\n\nHooks: ${hooks}\n\n**${subjectFor(a.value.firm)}**\n\n\`\`\`\n${assembleEmail(a.value.first_name, d.value)}\n\`\`\`\n`,
+        `### ${setup.name}\n\nScore ${s.total} · ${a.value.firm} · ${a.value.current_title}, ${a.value.team} · ${a.value.city} · scoring $${scoreCost.toFixed(4)}, drafting $${draftCost.toFixed(4)}\n\nHooks: ${hooks}\n\n**${subjectFor(a.value.firm)}**\n\n\`\`\`\n${assembleEmail(a.value.first_name, d.value, hayden.signOff)}\n\`\`\`\n`,
       );
       console.log(`  ${setup.name}: score ${s.total}, $${(scoreCost + draftCost).toFixed(4)}`);
     } catch (err) {

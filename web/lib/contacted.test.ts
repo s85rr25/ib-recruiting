@@ -14,6 +14,8 @@ const tabs = [
     ],
   },
   { title: "Next Week", rows: [["Alex Kim", "Lincoln", "https://www.linkedin.com/in/alexkim/"]] },
+  { title: "In Person", rows: [["Neil", "Guggenheim", "Analyst", "Neil https://www.linkedin.com/in/neil-patel26/"]] },
+  { title: "Tool", rows: [["", "Robin Tool", "Evercore", "https://www.linkedin.com/in/robin-tool/"]] },
 ];
 const index = buildIndex(tabs);
 
@@ -46,4 +48,15 @@ test("a matching name only warns", () => {
 
 test("a new person is new", () => {
   assert.equal(checkContacted(index, { url: "https://www.linkedin.com/in/new-person", name: "New Person" }).status, "new");
+});
+
+test("every tab counts, including a link stored behind a name", () => {
+  const r = checkContacted(index, { url: "https://www.linkedin.com/in/neil-patel26/" });
+  assert.equal(r.status, "contacted");
+  assert.match(r.reasons[0], /In Person/);
+});
+
+test("the Tool tab blocks new adds but can be ignored when re-checking the tool's own contact", () => {
+  assert.equal(checkContacted(index, { url: "https://www.linkedin.com/in/robin-tool" }).status, "contacted");
+  assert.equal(checkContacted(index, { url: "https://www.linkedin.com/in/robin-tool" }, { ignoreTabs: ["Tool"] }).status, "new");
 });

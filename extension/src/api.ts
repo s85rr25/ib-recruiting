@@ -1,4 +1,4 @@
-import type { AnalyzeResponse, Analysis, Draft, Profile, Settings } from "./types";
+import type { AnalyzeResponse, Analysis, Entry, Profile, Score, Settings, TodayList } from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -10,17 +10,17 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(settings: Settings, path: string, body?: unknown): Promise<T> {
+async function call<T>(settings: Settings, path: string, body?: unknown, method?: string): Promise<T> {
   if (!settings.apiToken) throw new ApiError("Add the API token in Settings first", 0, null);
   let res: Response;
   try {
     res = await fetch(new URL(path, settings.serverUrl), {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers: { "content-type": "application/json", "x-api-token": settings.apiToken },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(`Can't reach the server at ${settings.serverUrl}. Is "npm run dev" running?`, 0, null);
+    throw new ApiError(`Can't reach the server at ${settings.serverUrl}. Check the server URL in Settings.`, 0, null);
   }
   const data = (await res.json().catch(() => ({}))) as { error?: string };
   if (!res.ok) throw new ApiError(data.error ?? `Server error ${res.status}`, res.status, data);
@@ -30,15 +30,20 @@ async function call<T>(settings: Settings, path: string, body?: unknown): Promis
 export const analyze = (s: Settings, profile: Profile, force = false) =>
   call<AnalyzeResponse>(s, "/api/analyze", { profile, force });
 
-export type RedraftOptions = { instructions?: string; previousBody?: string };
+/** Adds the person to the dashboard. The server writes the draft in the background. */
+export const addContact = (s: Settings, profile: Profile, analysis: Analysis, score: Score) =>
+  call<{ contact: Entry }>(s, "/api/contacts", { profile, analysis, score });
 
-export const draft = (s: Settings, profile: Profile, analysis: Analysis, redraft: RedraftOptions = {}) =>
-  call<Draft>(s, "/api/draft", { profile, analysis, ...redraft });
+export const todayList = (s: Settings) => call<TodayList>(s, "/api/contacts");
+
+export const removeContact = (s: Settings, slug: string) =>
+  call<{ ok: boolean }>(s, `/api/contacts/${encodeURIComponent(slug)}`, undefined, "DELETE");
 
 export type Health = {
   ok: boolean;
   models?: { analyze: string; draft: string };
   claudeKey: boolean;
+  storage?: string;
   sheet: { ok: boolean; contacts?: number; error?: string };
 };
 export const health = (s: Settings) => call<Health>(s, "/api/health");

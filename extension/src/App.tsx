@@ -1,18 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { analyze, ApiError, draft as requestDraft, health, type Health, type RedraftOptions } from "./api";
+import { addContact, analyze, ApiError, health, todayList, type Health } from "./api";
 import { captureProfile } from "./extract";
-import {
-  DEFAULT_SETTINGS,
-  getRecord,
-  getSettings,
-  getToday,
-  linkedinSlug,
-  saveEntries,
-  saveRecord,
-  saveSettings,
-  upsertEntry,
-} from "./storage";
-import type { Contacted, Entry, Profile, ProfileRecord, Score, Settings } from "./types";
+import { DEFAULT_SETTINGS, getRecord, getSettings, linkedinSlug, saveRecord, saveSettings } from "./storage";
+import type { Contacted, Entry, Profile, ProfileRecord, Score, Settings, TodayList } from "./types";
 
 type View = "profile" | "today" | "settings";
 type ActiveTab = { id: number; url?: string };
@@ -22,17 +12,30 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export default function App() {
   const [view, setView] = useState<View>("profile");
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [today, setToday] = useState<TodayList | null>(null);
   const [tab, setTab] = useState<ActiveTab | null>(null);
-  const [drafting, setDrafting] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     getSettings().then((s) => {
       setSettings(s);
       if (!s.apiToken) setView("settings");
     });
-    getToday().then((t) => setEntries(t.entries));
   }, []);
+
+  // Today's list lives on the server (the dashboard). Refresh it now and then.
+  const refreshToday = useCallback(async () => {
+    if (!settings.apiToken) return;
+    try {
+      setToday(await todayList(settings));
+    } catch {
+      // the Profile and Settings views show connection errors
+    }
+  }, [settings]);
+  useEffect(() => {
+    void refreshToday();
+    const t = setInterval(() => void refreshToday(), 30000);
+    return () => clearInterval(t);
+  }, [refreshToday]);
 
   // Follow whichever tab is active, including LinkedIn's in-page navigation between profiles.
   useEffect(() => {
@@ -53,38 +56,8 @@ export default function App() {
     };
   }, []);
 
-  const generateDraft = useCallback(
-    async (slug: string, redraft: RedraftOptions = {}) => {
-      const record = await getRecord(slug);
-      if (!record?.result.analysis) return;
-      setDrafting((d) => new Set(d).add(slug));
-      let update: Partial<Entry>;
-      try {
-        update = {
-          draft: await requestDraft(settings, record.profile, record.result.analysis, redraft),
-          draftError: undefined,
-        };
-      } catch (e) {
-        const contacted = e instanceof ApiError && e.status === 409;
-        update = { draftError: contacted ? "Already in your sheet. Skip this person." : message(e) };
-      }
-      const current = (await getToday()).entries.find((x) => x.slug === slug);
-      if (current) setEntries(await upsertEntry({ ...current, ...update }));
-      setDrafting((d) => {
-        const next = new Set(d);
-        next.delete(slug);
-        return next;
-      });
-    },
-    [settings],
-  );
-
-  const updateEntry = async (entry: Entry) => setEntries(await upsertEntry(entry));
-  const removeEntry = async (slug: string) => {
-    const next = entries.filter((e) => e.slug !== slug);
-    await saveEntries(next);
-    setEntries(next);
-  };
+  const openDashboard = () => void chrome.tabs.create({ url: settings.serverUrl });
+  const entries = today?.contacts ?? [];
 
   return (
     <div className="app">
@@ -93,7 +66,7 @@ export default function App() {
           Profile
         </button>
         <button className={view === "today" ? "on" : ""} onClick={() => setView("today")}>
-          Today <span className="count">{entries.length} / {settings.dailyGoal}</span>
+          Today <span className="count">{today ? `${today.today} / ${today.goal}` : "…"}</span>
         </button>
         <button className={view === "settings" ? "on" : ""} onClick={() => setView("settings")}>
           Settings
@@ -101,29 +74,9 @@ export default function App() {
       </nav>
 
       {view === "profile" && (
-        <ProfileView
-          settings={settings}
-          tab={tab}
-          entries={entries}
-          drafting={drafting}
-          onAdd={async (entry) => {
-            setEntries(await upsertEntry(entry));
-            void generateDraft(entry.slug);
-          }}
-          onUpdate={updateEntry}
-          onRegenerate={generateDraft}
-        />
+        <ProfileView settings={settings} tab={tab} entries={entries} onAdded={refreshToday} onOpenDashboard={openDashboard} />
       )}
-      {view === "today" && (
-        <TodayView
-          entries={entries}
-          goal={settings.dailyGoal}
-          drafting={drafting}
-          onUpdate={updateEntry}
-          onRegenerate={generateDraft}
-          onRemove={removeEntry}
-        />
-      )}
+      {view === "today" && <TodayView list={today} onOpenDashboard={openDashboard} />}
       {view === "settings" && (
         <SettingsView
           settings={settings}
@@ -141,16 +94,15 @@ function ProfileView(props: {
   settings: Settings;
   tab: ActiveTab | null;
   entries: Entry[];
-  drafting: Set<string>;
-  onAdd: (e: Entry) => void;
-  onUpdate: (e: Entry) => void;
-  onRegenerate: (slug: string, redraft?: RedraftOptions) => void;
+  onAdded: () => Promise<void>;
+  onOpenDashboard: () => void;
 }) {
   const { settings, tab } = props;
   const slug = linkedinSlug(tab?.url);
   const [record, setRecord] = useState<ProfileRecord | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
   // A capture that never showed the Experience section, held so Hayden can score it anyway.
   const [incomplete, setIncomplete] = useState<Profile | null>(null);
   const currentSlug = useRef<string | null>(null);
@@ -214,6 +166,7 @@ function ProfileView(props: {
     setRecord(null);
     setError(null);
     setBusy(null);
+    setAdded(null);
     setIncomplete(null);
     if (!slug) return;
     let cancelled = false;
@@ -246,8 +199,25 @@ function ProfileView(props: {
     const rec: ProfileRecord = { ...record, override: override ?? undefined };
     await saveRecord(rec);
     setRecord(rec);
-    if (entry) props.onUpdate({ ...entry, score: (override ?? record.result.score).total });
   };
+
+  const add = () =>
+    guarded(async () => {
+      if (!record?.result.analysis || !shown) return;
+      setBusy("Adding…");
+      try {
+        await addContact(settings, record.profile, record.result.analysis, shown);
+        setAdded(slug);
+        await props.onAdded();
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          const contacted = (e.data as { contacted?: Contacted }).contacted;
+          if (contacted) setRecord({ ...record, result: { ...record.result, contacted } });
+          throw new Error("Already contacted, so not added.");
+        }
+        throw e;
+      }
+    });
 
   return (
     <div className="pad">
@@ -324,23 +294,7 @@ function ProfileView(props: {
 
           <div className="row">
             {!entry && (
-              <button
-                className="primary"
-                disabled={blocked || shown.notIb}
-                onClick={() =>
-                  props.onAdd({
-                    slug,
-                    url: record!.profile.url,
-                    name: a.full_name,
-                    firm: a.firm,
-                    title: a.current_title,
-                    email: a.contact_email || undefined,
-                    score: shown.total,
-                    addedAt: new Date().toISOString(),
-                    sent: false,
-                  })
-                }
-              >
+              <button className="primary" disabled={blocked || shown.notIb || Boolean(busy)} onClick={add}>
                 Add to today
               </button>
             )}
@@ -349,19 +303,32 @@ function ProfileView(props: {
             </button>
           </div>
 
-          {entry && (
-            <DraftEditor
-              entry={entry}
-              drafting={props.drafting.has(slug)}
-              onChange={props.onUpdate}
-              onRegenerate={(r) => props.onRegenerate(slug, r)}
-            />
+          {(entry || added === slug) && (
+            <div className="banner note">
+              <strong>On today&apos;s list{entry ? ` · ${STATUS_LABEL[entry.status]}` : ""}</strong>
+              <div>Claude is writing the email. Review it on the dashboard, then save it to your Gmail drafts from there.</div>
+              <div className="row">
+                <button className="primary" onClick={props.onOpenDashboard}>
+                  Open dashboard
+                </button>
+              </div>
+            </div>
           )}
         </>
       )}
     </div>
   );
 }
+
+const STATUS_LABEL: Record<Entry["status"], string> = {
+  drafting: "Drafting",
+  ready: "To review",
+  error: "Draft failed",
+  queued: "Saving to Gmail",
+  in_gmail: "In Gmail drafts",
+  sent: "Sent",
+  replied: "Replied",
+};
 
 function ContactedBanner({ contacted }: { contacted: Contacted }) {
   if (contacted.status === "new" && contacted.reasons.length === 0) return null;
@@ -464,10 +431,10 @@ function ScoreCard({ score, edited, onSave }: { score: Score; edited: boolean; o
       )}
     </div>
   );
-  if (score.notIb) {
+  if (score.notIb || score.excluded) {
     return (
       <>
-        <div className="banner bad">Not currently an investment banker. Score 0.</div>
+        <div className="banner bad">{score.notIb ? "Not currently an investment banker. Score 0." : `${score.excluded}.`}</div>
         {controls}
       </>
     );
@@ -496,144 +463,39 @@ function ScoreCard({ score, edited, onSave }: { score: Score; edited: boolean; o
   );
 }
 
-function DraftEditor(props: {
-  entry: Entry;
-  drafting: boolean;
-  onChange: (e: Entry) => void;
-  onRegenerate: (redraft?: RedraftOptions) => void;
-}) {
-  const { entry } = props;
-  const [subject, setSubject] = useState(entry.draft?.subject ?? "");
-  const [body, setBody] = useState(entry.draft?.body ?? "");
-  const [copied, setCopied] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-
-  const redraft = () => {
-    const edited = entry.draft && entry.draft.body !== body;
-    if (edited && !confirm("Redrafting replaces your edits to this email. Continue?")) return;
-    props.onRegenerate({ instructions: note.trim() || undefined, previousBody: body || entry.draft?.body });
-    setNote("");
-  };
-
-  useEffect(() => {
-    setSubject(entry.draft?.subject ?? "");
-    setBody(entry.draft?.body ?? "");
-  }, [entry.draft]);
-
-  const save = () => {
-    if (entry.draft && (subject !== entry.draft.subject || body !== entry.draft.body)) {
-      props.onChange({ ...entry, draft: { ...entry.draft, subject, body } });
-    }
-  };
-  const copy = async (label: string, text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(label);
-    setTimeout(() => setCopied(null), 1500);
-  };
-
-  if (props.drafting) return <p className="muted">Drafting email…</p>;
-  if (entry.draftError) {
-    return (
-      <div className="draft">
-        <p className="error">{entry.draftError}</p>
-        <button onClick={() => props.onRegenerate()}>Try again</button>
-      </div>
-    );
-  }
-  if (!entry.draft) return <button onClick={() => props.onRegenerate()}>Draft email</button>;
-
-  return (
-    <div className="draft">
-      <div className="redraft">
-        <input
-          value={note}
-          placeholder="Optional: what to change, e.g. shorter, ask about golf"
-          onChange={(e) => setNote(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && redraft()}
-        />
-        <button onClick={redraft}>Redraft</button>
-      </div>
-      {entry.draft.tooSimilar && (
-        <div className="banner warn">This personal paragraph is close to one you already sent. Edit it before sending.</div>
-      )}
-      {entry.email && (
-        <>
-          <label>To</label>
-          <div className="row tight">
-            <input value={entry.email} readOnly />
-            <button onClick={() => copy("to", entry.email!)}>{copied === "to" ? "Copied" : "Copy"}</button>
-          </div>
-        </>
-      )}
-      <label>Subject</label>
-      <input value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={save} />
-      <label>Email</label>
-      <textarea value={body} onChange={(e) => setBody(e.target.value)} onBlur={save} rows={18} />
-      <div className="row">
-        <button onClick={() => copy("subject", subject)}>{copied === "subject" ? "Copied" : "Copy subject"}</button>
-        <button onClick={() => copy("body", body)}>{copied === "body" ? "Copied" : "Copy email"}</button>
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={entry.sent} onChange={(e) => props.onChange({ ...entry, sent: e.target.checked })} />
-        Scheduled in Gmail
-      </label>
-    </div>
-  );
-}
-
-function TodayView(props: {
-  entries: Entry[];
-  goal: number;
-  drafting: Set<string>;
-  onUpdate: (e: Entry) => void;
-  onRegenerate: (slug: string, redraft?: RedraftOptions) => void;
-  onRemove: (slug: string) => void;
-}) {
-  const [open, setOpen] = useState<string | null>(null);
-  const sorted = [...props.entries].sort((a, b) => b.score - a.score);
-  const sent = props.entries.filter((e) => e.sent).length;
+function TodayView(props: { list: TodayList | null; onOpenDashboard: () => void }) {
+  const { list } = props;
+  if (!list) return <p className="muted pad">Loading today&apos;s list…</p>;
+  const inGmail = list.contacts.filter((e) => ["in_gmail", "sent", "replied"].includes(e.status)).length;
 
   return (
     <div className="pad">
       <div className="progress">
         <strong>
-          {props.entries.length} / {props.goal}
+          {list.today} / {list.goal}
         </strong>{" "}
-        added today · {sent} scheduled
+        added today · {inGmail} in Gmail
         <div className="track">
-          <div className="fill" style={{ width: `${Math.min(100, (props.entries.length / props.goal) * 100)}%` }} />
+          <div className="fill" style={{ width: `${Math.min(100, (list.today / list.goal) * 100)}%` }} />
         </div>
       </div>
-      {sorted.length === 0 && <p className="muted">Nobody added yet. Score a profile and press &quot;Add to today&quot;.</p>}
+      <button className="primary" onClick={props.onOpenDashboard}>
+        Open dashboard to review emails
+      </button>
+      {list.contacts.length === 0 && <p className="muted">Nobody added yet. Score a profile and press &quot;Add to today&quot;.</p>}
       <ul className="list">
-        {sorted.map((e) => (
+        {list.contacts.map((e) => (
           <li key={e.slug}>
-            <button className="item" onClick={() => setOpen(open === e.slug ? null : e.slug)}>
-              <span className="badge">{e.score}</span>
+            <button className="item" onClick={() => chrome.tabs.update({ url: e.url })} title="Open their LinkedIn profile">
+              <span className="badge">{e.score.total}</span>
               <span className="who">
                 {e.name}
                 <small>
                   {e.firm} · {e.title}
                 </small>
               </span>
-              <span className="state">
-                {e.sent ? "Scheduled" : props.drafting.has(e.slug) ? "Drafting" : e.draftError ? "Error" : e.draft ? "Drafted" : ""}
-              </span>
+              <span className="state">{STATUS_LABEL[e.status]}</span>
             </button>
-            {open === e.slug && (
-              <div className="expand">
-                <div className="row">
-                  <button onClick={() => chrome.tabs.update({ url: e.url })}>Open profile</button>
-                  <button onClick={() => props.onRemove(e.slug)}>Remove</button>
-                </div>
-                <DraftEditor
-                  entry={e}
-                  drafting={props.drafting.has(e.slug)}
-                  onChange={props.onUpdate}
-                  onRegenerate={(r) => props.onRegenerate(e.slug, r)}
-                />
-              </div>
-            )}
           </li>
         ))}
       </ul>
@@ -675,15 +537,8 @@ function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Se
       <input
         type="password"
         value={form.apiToken}
-        placeholder="EXTENSION_TOKEN from web/.env.local"
+        placeholder="EXTENSION_TOKEN from the server"
         onChange={(e) => setForm({ ...form, apiToken: e.target.value })}
-      />
-      <label>Daily goal</label>
-      <input
-        type="number"
-        min={1}
-        value={form.dailyGoal}
-        onChange={(e) => setForm({ ...form, dailyGoal: Math.max(1, Number(e.target.value) || 1) })}
       />
       <label className="check">
         <input type="checkbox" checked={form.autoScore} onChange={(e) => setForm({ ...form, autoScore: e.target.checked })} />
@@ -698,6 +553,7 @@ function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Se
           <li>{check.claudeKey ? "✓" : "✗"} Claude API key</li>
           <li>Scoring model: {check.models?.analyze}</li>
           <li>Drafting model: {check.models?.draft}</li>
+          {check.storage && <li>Storage: {check.storage}</li>}
           <li>
             {check.sheet.ok ? "✓" : "✗"} Google Sheet{" "}
             {check.sheet.ok ? `(${check.sheet.contacts} LinkedIn profiles found)` : `: ${check.sheet.error}`}
