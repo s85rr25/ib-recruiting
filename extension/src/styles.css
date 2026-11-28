@@ -76,3 +76,7 @@ label.check input { width: auto; }
 .state { color: var(--muted); font-size: 12px; }
 .expand { padding-bottom: 10px; }
 .checks { padding-left: 18px; }
+.row.tight { flex-wrap: nowrap; margin: 0; }
+.row.tight input { flex: 1; }
+.email { margin: 6px 0; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0 2px; }

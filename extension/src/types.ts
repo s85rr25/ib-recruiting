@@ -17,6 +17,8 @@ export type Analysis = {
   city_region: string;
   hooks: Hook[];
   professional_hook: string;
+  conversation_details: { detail: string; evidence: string }[];
+  contact_email: string;
 };
 
 export type Score = { total: number; team: number; city: number; seniority: number; hooks: number; notIb: boolean };
@@ -37,6 +39,7 @@ export type Entry = {
   name: string;
   firm: string;
   title: string;
+  email?: string;
   score: number;
   addedAt: string;
   draft?: Draft;

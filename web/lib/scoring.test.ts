@@ -17,6 +17,8 @@ const base: Analysis = {
   city_region: "sf_bay",
   hooks: [],
   professional_hook: "Moved from consulting into banking",
+  conversation_details: [],
+  contact_email: "",
 };
 
 test("tech M&A analyst in SF with no hooks scores 70", () => {

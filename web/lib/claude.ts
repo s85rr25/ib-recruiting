@@ -30,7 +30,10 @@ ${HAYDEN.background.map((b) => `- ${b}`).join("\n")}
 Extract the person's current role and find what they genuinely share with Hayden. Hook categories:
 ${HOOK_CATEGORIES.map((c) => `- ${c}: ${HOOK_DESCRIPTIONS[c]}`).join("\n")}
 
+Read EVERY section of the profile before answering: the headline, About, Experience (each role and its description), Education (including activities and societies), Licenses, Volunteering, Honors, Projects, Skills, Languages and Interests. The best hooks are often buried in an old job, a school activity or the About text.
+
 Rules:
+- The headline often leaves out the firm ("Investment Banking Analyst"). Take firm, title, team and city from the CURRENT Experience entry (the one ending in "Present"), and only fall back to the headline if there's no Experience section. Use "Unknown" only if the firm truly appears nowhere.
 - Every hook needs evidence copied word for word from the profile text. If you can't quote it, it's not a hook.
 - Never infer ethnicity, heritage or hometown from someone's name, photo or language list alone. A "filipino" hook needs explicit evidence such as a Filipino student association or stated heritage.
 - strong = the same activity or place (played soccer, marching band, grew up in Diamond Bar). medium = closely related (another sport plus coaching soccer, orchestra). weak = tangential.
@@ -51,7 +54,7 @@ ${SIGN_OFF}
 </sign_off>
 
 1. intro_paragraph: who Hayden is (${HAYDEN.year} at ${HAYDEN.school} studying ${HAYDEN.major}), his interest in investment banking, and what he'd like to learn about THIS person's path: their firm and, if known, their group. Vary the wording from the example a little.
-2. personal_paragraph: the strongest shared hook, stated honestly from Hayden's side ("I also play intramural soccer at Cal") followed by a genuine, specific question about their side, based on the evidence. If there are no hooks, ask about the professional detail instead. This paragraph must be unique to this person.
+2. personal_paragraph: the strongest shared hook, stated honestly from Hayden's side ("I also play intramural soccer at Cal") followed by a genuine, specific question about their side, based on the evidence. If there are no hooks, pick the most interesting conversation detail (or the professional hook) and ask a genuine question about it. This paragraph must be unique to this person.
 3. ask_paragraph: acknowledge they're busy, ask for 15 minutes for a brief call, and mention he's attached his resume. Only if the person is in the San Francisco Bay Area, add that he's in the city a couple times a week and could grab coffee in person.
 
 Rules:
@@ -70,7 +73,7 @@ export async function analyzeProfile(profile: ProfileInput, model = DEFAULT_MODE
     model,
     max_tokens: 16000,
     ...fallbackParams(model),
-    output_config: { effort: "low", format: betaZodOutputFormat(AnalysisSchema) },
+    output_config: { effort: "medium", format: betaZodOutputFormat(AnalysisSchema) },
     system: ANALYZE_SYSTEM,
     messages: [{ role: "user", content: profileMessage(profile) }],
   });

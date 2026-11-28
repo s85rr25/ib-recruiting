@@ -12,7 +12,7 @@ import {
   saveSettings,
   upsertEntry,
 } from "./storage";
-import type { Contacted, Entry, ProfileRecord, Score, Settings } from "./types";
+import type { Contacted, Entry, Profile, ProfileRecord, Score, Settings } from "./types";
 
 type View = "profile" | "today" | "settings";
 type ActiveTab = { id: number; url?: string };
@@ -148,29 +148,56 @@ function ProfileView(props: {
   const [record, setRecord] = useState<ProfileRecord | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A capture that never showed the Experience section, held so Hayden can score it anyway.
+  const [incomplete, setIncomplete] = useState<Profile | null>(null);
   const currentSlug = useRef<string | null>(null);
   currentSlug.current = slug;
 
-  const score = useCallback(
-    async (force = false) => {
-      if (!tab || !slug) return;
+  const runAnalyze = useCallback(
+    async (profile: Profile, force: boolean) => {
+      if (!slug) return;
+      setIncomplete(null);
+      setBusy("Scoring…");
+      const result = await analyze(settings, profile, force);
+      const rec: ProfileRecord = { slug, profile, result, scoredAt: new Date().toISOString() };
+      await saveRecord(rec);
+      if (currentSlug.current === slug) setRecord(rec);
+    },
+    [slug, settings],
+  );
+
+  const guarded = useCallback(
+    async (work: () => Promise<void>) => {
+      const mine = slug;
       setError(null);
       try {
-        setBusy("Reading profile…");
-        const profile = await captureProfile(tab.id);
-        if (linkedinSlug(profile.url) !== slug) return; // navigated away meanwhile
-        setBusy("Scoring…");
-        const result = await analyze(settings, profile, force);
-        const rec: ProfileRecord = { slug, profile, result, scoredAt: new Date().toISOString() };
-        await saveRecord(rec);
-        if (currentSlug.current === slug) setRecord(rec);
+        await work();
       } catch (e) {
-        if (currentSlug.current === slug) setError(message(e));
+        if (currentSlug.current === mine) setError(message(e));
       } finally {
-        if (currentSlug.current === slug) setBusy(null);
+        if (currentSlug.current === mine) setBusy(null);
       }
     },
-    [tab, slug, settings],
+    [slug],
+  );
+
+  const score = useCallback(
+    (force = false) =>
+      guarded(async () => {
+        if (!tab || !slug) return;
+        setBusy("Reading profile…");
+        const { profile, hasExperience } = await captureProfile(tab.id, {
+          onWaiting: () => setBusy("Scroll down the profile a little so LinkedIn loads the Experience section…"),
+          cancelled: () => currentSlug.current !== slug,
+        });
+        if (linkedinSlug(profile.url) !== slug || currentSlug.current !== slug) return; // navigated away
+        if (!hasExperience) {
+          setIncomplete(profile);
+          return;
+        }
+        await runAnalyze(profile, force);
+      }),
+    [tab, slug, guarded, runAnalyze],
   );
 
   // Show the cached score for this profile, or score it automatically (once per profile).
@@ -179,6 +206,7 @@ function ProfileView(props: {
     setRecord(null);
     setError(null);
     setBusy(null);
+    setIncomplete(null);
     if (!slug) return;
     let cancelled = false;
     void getRecord(slug).then((rec) => {
@@ -208,7 +236,19 @@ function ProfileView(props: {
     <div className="pad">
       {busy && <p className="muted">{busy}</p>}
       {error && <p className="error">{error}</p>}
-      {!busy && !record && (
+      {incomplete && !busy && (
+        <div className="banner warn">
+          <strong>Experience section not loaded</strong>
+          <div>LinkedIn only loads it once you scroll down. Without it the firm and team may be missing.</div>
+          <div className="row">
+            <button className="primary" onClick={() => score(true)}>
+              I scrolled, try again
+            </button>
+            <button onClick={() => guarded(() => runAnalyze(incomplete, true))}>Score anyway</button>
+          </div>
+        </div>
+      )}
+      {!busy && !record && !incomplete && (
         <button className="primary" onClick={() => score()}>
           Score this profile
         </button>
@@ -230,10 +270,18 @@ function ProfileView(props: {
             <br />
             {a.team} · {a.city}
           </p>
+          {a.contact_email && (
+            <p className="email">
+              Email on profile: <strong>{a.contact_email}</strong>{" "}
+              <button className="link" onClick={() => navigator.clipboard.writeText(a.contact_email)}>
+                Copy
+              </button>
+            </p>
+          )}
           <ScoreCard score={result.score} />
 
           <h3>Shared hooks</h3>
-          {a.hooks.length === 0 && <p className="muted">None found. The email will use: {a.professional_hook}</p>}
+          {a.hooks.length === 0 && <p className="muted">None found.</p>}
           <ul className="hooks">
             {a.hooks.map((h, i) => (
               <li key={i}>
@@ -242,6 +290,20 @@ function ProfileView(props: {
               </li>
             ))}
           </ul>
+
+          {(a.conversation_details?.length ?? 0) > 0 && (
+            <>
+              <h3>Worth asking about</h3>
+              <ul className="hooks">
+                {a.conversation_details.map((d, i) => (
+                  <li key={i}>
+                    <strong>{d.detail}</strong>
+                    <q>{d.evidence}</q>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           <div className="row">
             {!entry && (
@@ -255,6 +317,7 @@ function ProfileView(props: {
                     name: a.full_name,
                     firm: a.firm,
                     title: a.current_title,
+                    email: a.contact_email || undefined,
                     score: result.score!.total,
                     addedAt: new Date().toISOString(),
                     sent: false,
@@ -363,6 +426,15 @@ function DraftEditor(props: { entry: Entry; drafting: boolean; onChange: (e: Ent
     <div className="draft">
       {entry.draft.tooSimilar && (
         <div className="banner warn">This personal paragraph is close to one you already sent. Edit it before sending.</div>
+      )}
+      {entry.email && (
+        <>
+          <label>To</label>
+          <div className="row tight">
+            <input value={entry.email} readOnly />
+            <button onClick={() => copy("to", entry.email!)}>{copied === "to" ? "Copied" : "Copy"}</button>
+          </div>
+        </>
       )}
       <label>Subject</label>
       <input value={subject} onChange={(e) => setSubject(e.target.value)} onBlur={save} />

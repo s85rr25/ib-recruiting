@@ -32,9 +32,13 @@ export async function POST(req: Request) {
 
     await saveProfile(profile);
     const { value: analysis, usage, model } = await analyzeProfile(profile);
-    // Re-check with the cleaner name Claude extracted.
-    if (sheetConfigured() && contacted.status === "new") {
-      contacted = checkContacted(await getContactedIndex(), { url: profile.url, name: analysis.full_name });
+    // Re-check with the cleaner name and any email Claude found on the profile.
+    if (sheetConfigured() && contacted.status !== "contacted") {
+      contacted = checkContacted(await getContactedIndex(), {
+        url: profile.url,
+        name: analysis.full_name,
+        email: analysis.contact_email || undefined,
+      });
     }
     return json({ contacted, analysis, score: scoreAnalysis(analysis), model, usage });
   } catch (err) {

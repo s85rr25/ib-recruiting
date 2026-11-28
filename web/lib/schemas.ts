@@ -36,6 +36,14 @@ export const AnalysisSchema = z.object({
   professional_hook: z
     .string()
     .describe("One specific professional detail worth asking about (their path, a past role, their group). Must come from the profile."),
+  conversation_details: z
+    .array(z.object({ detail: z.string(), evidence: z.string() }))
+    .describe(
+      "Up to 3 specific, memorable things about this person worth asking about even if Hayden doesn't share them: a past job (PE internship, years as a caddie), a club, a startup, a language, a sport, an award. Evidence quoted from the profile.",
+    ),
+  contact_email: z
+    .string()
+    .describe("An email address the person lists on their profile (often in About or Contact info). Empty string if none."),
 });
 export type Analysis = z.infer<typeof AnalysisSchema>;
 

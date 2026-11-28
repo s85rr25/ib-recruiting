@@ -1,6 +1,9 @@
 import type { Profile } from "./types";
 
-type PageRead = Profile & { debug: { hasMain: boolean; mainChars: number; bodyChars: number; nameFrom: string } };
+type PageRead = Profile & {
+  hasExperience: boolean;
+  debug: { hasMain: boolean; mainChars: number; bodyChars: number; nameFrom: string };
+};
 
 // Runs inside the LinkedIn tab via chrome.scripting.executeScript, so it must be
 // self-contained: no imports, no closures over outside variables.
@@ -9,6 +12,8 @@ type PageRead = Profile & { debug: { hasMain: boolean; mainChars: number; bodyCh
 // LinkedIn changes its markup often, so nothing here depends on class names:
 // - text: the <main> element if it has real content, otherwise the whole page
 // - name: the first <h1>, otherwise the tab title ("(17) Aiden Tandiono | LinkedIn")
+// - hasExperience: LinkedIn loads lower sections (Experience, Education...) only once
+//   they're scrolled near, and the firm often appears only there.
 function readProfilePage(): PageRead {
   const clean = (s: string) => s.replace(/\n{3,}/g, "\n\n").trim();
   const main = document.querySelector("main") as HTMLElement | null;
@@ -23,29 +28,53 @@ function readProfilePage(): PageRead {
   return {
     url: location.href,
     name,
-    text: text.slice(0, 30000),
+    text: text.slice(0, 40000),
+    hasExperience: /^\s*Experience\s*$/m.test(text),
     debug: { hasMain: Boolean(main), mainChars: mainText.length, bodyChars: bodyText.length, nameFrom: h1 ? "h1" : name ? "title" : "none" },
   };
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Reads the open profile, waiting up to ~6 seconds for LinkedIn to finish rendering. */
-export async function captureProfile(tabId: number): Promise<Profile> {
+async function read(tabId: number): Promise<PageRead | undefined> {
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readProfilePage });
+  return res?.result as PageRead | undefined;
+}
+
+export type Capture = { profile: Profile; hasExperience: boolean };
+
+/**
+ * Reads the open profile. Waits up to ~6 seconds for the page to render, then up to
+ * ~45 seconds more for the Experience section, which LinkedIn loads only when Hayden
+ * scrolls toward it. Calls onWaiting once if it has to wait for Experience.
+ */
+export async function captureProfile(
+  tabId: number,
+  opts: { onWaiting?: () => void; cancelled?: () => boolean } = {},
+): Promise<Capture> {
   await sleep(800); // LinkedIn swaps profile content shortly after the URL changes
   let last: PageRead | undefined;
   for (let attempt = 0; attempt < 6; attempt++) {
-    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: readProfilePage });
-    last = res?.result as PageRead | undefined;
-    if (last && last.name && last.text.length > 300) {
-      const { debug: _debug, ...profile } = last;
-      return profile;
-    }
+    last = await read(tabId);
+    if (last && last.name && last.text.length > 300) break;
     await sleep(1000);
   }
-  const d = last?.debug;
-  throw new Error(
-    `Couldn't read this profile. Wait for it to load, then press Score again.` +
-      (d ? ` (name: ${d.nameFrom}, main: ${d.hasMain ? d.mainChars : "missing"}, page: ${d.bodyChars} chars)` : " (no result from the page)"),
-  );
+  if (!last || !last.name || last.text.length <= 300) {
+    const d = last?.debug;
+    throw new Error(
+      `Couldn't read this profile. Wait for it to load, then press Score again.` +
+        (d ? ` (name: ${d.nameFrom}, main: ${d.hasMain ? d.mainChars : "missing"}, page: ${d.bodyChars} chars)` : " (no result from the page)"),
+    );
+  }
+
+  if (!last.hasExperience) {
+    opts.onWaiting?.();
+    for (let waited = 0; waited < 45000 && !last.hasExperience; waited += 1500) {
+      if (opts.cancelled?.()) break;
+      await sleep(1500);
+      last = (await read(tabId)) ?? last;
+    }
+  }
+  const { debug: _debug, hasExperience, ...profile } = last;
+  return { profile, hasExperience };
 }

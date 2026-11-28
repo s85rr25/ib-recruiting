@@ -15,6 +15,7 @@ export const HAYDEN = {
     "Plays intramural soccer at Cal",
     "Marching band and jazz band musician",
     "Runner",
+    "Golfer",
     "Filipino",
     "Grew up in Diamond Bar, California",
   ],
@@ -25,6 +26,7 @@ export const HOOK_CATEGORIES = [
   "berkeley",
   "soccer",
   "band",
+  "golf",
   "filipino",
   "running",
   "california",
@@ -38,6 +40,7 @@ export const HOOK_WEIGHTS: Record<HookCategory, number> = {
   berkeley: 20,
   soccer: 20,
   band: 20,
+  golf: 20,
   filipino: 15,
   running: 12,
   california: 8,
@@ -49,6 +52,7 @@ export const HOOK_DESCRIPTIONS: Record<HookCategory, string> = {
   berkeley: "UC Berkeley alum or attended Berkeley (Haas, Econ, any program)",
   soccer: "played soccer at any level (high school, club, college, intramural)",
   band: "marching band, jazz band, wind ensemble, orchestra, or played an instrument (trumpet, guitar, drums...)",
+  golf: "golf at any level: plays golf, golf team, caddie, worked at a golf course or country club",
   filipino: "Filipino heritage, Filipino student association, or other clear Filipino ties",
   running: "running, cross country, track, marathons",
   california: "grew up in California or went to a California school (not Berkeley)",
@@ -57,7 +61,8 @@ export const HOOK_DESCRIPTIONS: Record<HookCategory, string> = {
 
 // The subject line is fixed. {Bank} is the firm name.
 export function subjectFor(firm: string): string {
-  return `UC Berkeley Sophomore Interested in ${firm}`;
+  const known = firm.trim() && !/^unknown$/i.test(firm.trim());
+  return `UC Berkeley Sophomore Interested in ${known ? firm.trim() : "Investment Banking"}`;
 }
 
 // Hayden's real email to Lizzie He (Jefferies, tech M&A), used as the style reference.
