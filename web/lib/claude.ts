@@ -32,6 +32,8 @@ ${HOOK_CATEGORIES.map((c) => `- ${c}: ${HOOK_DESCRIPTIONS[c]}`).join("\n")}
 
 Read EVERY section of the profile before answering: the headline, About, Experience (each role and its description), Education (including activities and societies), Licenses, Volunteering, Honors, Projects, Skills, Languages and Interests. The best hooks are often buried in an old job, a school activity or the About text.
 
+Read Education in full, for every school including high school: the school and its location, degree and field, dates, grade, "Activities and societies", and the whole description (clubs, sports teams, bands, cultural associations, study abroad, coursework, honors). Treat it as a prime source of hooks and conversation details, as carefully as Experience.
+
 Rules:
 - The headline often leaves out the firm ("Investment Banking Analyst"). Take firm, title, team and city from the CURRENT Experience entry (the one ending in "Present"), and only fall back to the headline if there's no Experience section. Use "Unknown" only if the firm truly appears nowhere.
 - Every hook needs evidence copied word for word from the profile text. If you can't quote it, it's not a hook.

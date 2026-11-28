@@ -190,7 +190,12 @@ function ProfileView(props: {
         if (!tab || !slug) return;
         setBusy("Reading profile…");
         const { profile, hasExperience } = await captureProfile(tab.id, {
-          onWaiting: () => setBusy("Scroll down the profile a little so LinkedIn loads the Experience section…"),
+          onWaiting: (section) =>
+            setBusy(
+              section === "Experience"
+                ? "Scroll down the profile a little so LinkedIn loads the Experience section…"
+                : "Scroll a little further so LinkedIn loads Education (scoring anyway in a few seconds)…",
+            ),
           cancelled: () => currentSlug.current !== slug,
         });
         if (linkedinSlug(profile.url) !== slug || currentSlug.current !== slug) return; // navigated away

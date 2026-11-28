@@ -12,7 +12,7 @@ LinkedIn tab ──(you open a profile)──> extension side panel ──> web/
                                                                  └─ Google Sheets (read only): already contacted?
 ```
 
-- `extension/`: Chrome extension (Manifest V3, React). Reads only the profile page you open. It never clicks, scrolls or crawls LinkedIn.
+- `extension/`: Chrome extension (Manifest V3, React). Reads only the profile page you open. It waits for you to scroll Experience and Education into view, expands "…see more" descriptions in place, and never scrolls, follows links or crawls LinkedIn.
 - `web/`: Next.js app. API routes call Claude and read the sheet. Keeps the Claude key off the extension.
 - `web/lib/hayden.ts`: Hayden's background, hook weights, the subject line and the example email. Edit this to change what counts as a match.
 
