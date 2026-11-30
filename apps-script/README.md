@@ -18,7 +18,9 @@ Hayden then opens Gmail, proofreads each draft and uses **Schedule send**.
    editor, replace `appsscript.json` with [`appsscript.json`](appsscript.json). This turns on the Gmail
    service used for follow-up replies.
 4. **Project Settings → Script properties**, add:
-   - `SERVER_URL`: the dashboard address, e.g. `https://ib-recruiting.vercel.app` (no trailing slash)
+   - `SERVER_URL`: your dashboard's address, exactly as shown under **Domains** in Vercel
+     (`https://<your-project>.vercel.app`, no trailing slash). Open `<that address>/api/health` to
+     check it's yours.
    - `API_TOKEN`: the server's `EXTENSION_TOKEN`
    - `RESUME_FILE_ID` (optional): open the resume in Google Drive and copy the long id from its URL
      (`/d/<this part>/`). A Google Doc is attached as a PDF.

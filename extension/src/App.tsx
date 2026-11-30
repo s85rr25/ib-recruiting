@@ -148,6 +148,8 @@ function ProfileView(props: {
                 ? "Scroll down the profile a little so LinkedIn loads the Experience section…"
                 : "Scroll a little further so LinkedIn loads Education (scoring anyway in a few seconds)…",
             ),
+          onStatus: setBusy,
+          readShowAll: settings.readShowAll,
           cancelled: () => currentSlug.current !== slug,
         });
         if (linkedinSlug(profile.url) !== slug || currentSlug.current !== slug) return; // navigated away
@@ -157,7 +159,7 @@ function ProfileView(props: {
         }
         await runAnalyze(profile, force);
       }),
-    [tab, slug, guarded, runAnalyze],
+    [tab, slug, guarded, runAnalyze, settings.readShowAll],
   );
 
   // Show the cached score for this profile, or score it automatically (once per profile).
@@ -306,7 +308,7 @@ function ProfileView(props: {
           {(entry || added === slug) && (
             <div className="banner note">
               <strong>On today&apos;s list{entry ? ` · ${STATUS_LABEL[entry.status]}` : ""}</strong>
-              <div>Claude is writing the email. Review it on the dashboard, then save it to your Gmail drafts from there.</div>
+              <div>On the dashboard, paste your email (or press Draft with Claude), then save it to your Gmail drafts from there.</div>
               <div className="row">
                 <button className="primary" onClick={props.onOpenDashboard}>
                   Open dashboard
@@ -321,6 +323,7 @@ function ProfileView(props: {
 }
 
 const STATUS_LABEL: Record<Entry["status"], string> = {
+  new: "No email yet",
   drafting: "Drafting",
   ready: "To review",
   error: "Draft failed",
@@ -543,6 +546,10 @@ function SettingsView({ settings, onSave }: { settings: Settings; onSave: (s: Se
       <label className="check">
         <input type="checkbox" checked={form.autoScore} onChange={(e) => setForm({ ...form, autoScore: e.target.checked })} />
         Score profiles automatically when I open them
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={form.readShowAll} onChange={(e) => setForm({ ...form, readShowAll: e.target.checked })} />
+        Read &quot;Show all&quot; sections too (opens each in a background tab for a few seconds, then closes it)
       </label>
       <button className="primary" onClick={save}>
         Save and test connection

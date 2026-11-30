@@ -45,10 +45,10 @@ export type Entry = {
   firm: string;
   title: string;
   score: { total: number };
-  status: "drafting" | "ready" | "error" | "queued" | "in_gmail" | "sent" | "replied";
+  status: "new" | "drafting" | "ready" | "error" | "queued" | "in_gmail" | "sent" | "replied";
   day: string;
 };
 
 export type TodayList = { day: string; goal: number; today: number; contacts: Entry[] };
 
-export type Settings = { serverUrl: string; apiToken: string; autoScore: boolean };
+export type Settings = { serverUrl: string; apiToken: string; autoScore: boolean; readShowAll: boolean };

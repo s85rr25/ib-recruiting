@@ -11,6 +11,7 @@ type ListResponse = { day: string; goal: number; today: number; contacts: C[]; f
 type View = "today" | "followups" | "all";
 
 const STATUS: Record<ContactStatus, { label: string; tone: "" | "good" | "warn" | "bad" }> = {
+  new: { label: "No email yet", tone: "" },
   drafting: { label: "Drafting", tone: "" },
   ready: { label: "To review", tone: "warn" },
   error: { label: "Draft failed", tone: "bad" },
@@ -180,7 +181,7 @@ function ContactDetail({ contact: c, onChange, onRemoved }: { contact: C; onChan
   const [error, setError] = useState<string | null>(null);
   const path = `/api/contacts/${encodeURIComponent(c.slug)}`;
 
-  // Pick up a draft that arrived in the background, unless Hayden is mid-edit.
+  // Pick up changes saved elsewhere (another tab, an older background draft), unless Hayden is mid-edit.
   const [synced, setSynced] = useState({ body: c.body, subject: c.subject, email: c.email });
   useEffect(() => {
     if (body === synced.body) setBody(c.body);
@@ -210,8 +211,8 @@ function ContactDetail({ contact: c, onChange, onRemoved }: { contact: C; onChan
     });
 
   const redraft = () => {
-    if (body !== c.body && !confirm("Redrafting replaces your edits to this email. Continue?")) return;
-    void run("Redrafting…", async () => {
+    if (body.trim() && !confirm("This replaces the current email with a new Claude draft. Continue?")) return;
+    void run(body.trim() ? "Redrafting…" : "Drafting…", async () => {
       const r = await api<{ contact: C }>(`${path}/redraft`, "POST", { instructions: note.trim() || undefined });
       setNote("");
       setBody(r.contact.body);
@@ -291,7 +292,7 @@ function ContactDetail({ contact: c, onChange, onRemoved }: { contact: C; onChan
       )}
 
       <h3>Email</h3>
-      {c.status === "drafting" ? (
+      {c.status === "drafting" && !c.body ? (
         <p className="muted">Claude is writing the draft…</p>
       ) : (
         <>
@@ -304,19 +305,26 @@ function ContactDetail({ contact: c, onChange, onRemoved }: { contact: C; onChan
           <label htmlFor="subject">Subject</label>
           <input id="subject" value={subject} disabled={locked} onChange={(e) => setSubject(e.target.value)} />
           <label htmlFor="body">Body</label>
-          <textarea id="body" rows={18} value={body} disabled={locked} onChange={(e) => setBody(e.target.value)} />
+          <textarea
+            id="body"
+            rows={18}
+            value={body}
+            disabled={locked}
+            placeholder={"Paste your email here, then press Save edits.\n\nOr press Draft with Claude below to have one written."}
+            onChange={(e) => setBody(e.target.value)}
+          />
 
           {!locked && (
             <>
               <div className="redraft">
                 <input
                   value={note}
-                  placeholder="Optional: what to change, e.g. shorter, ask about golf"
+                  placeholder={body.trim() ? "Optional: what to change, e.g. shorter, ask about golf" : "Optional: what to focus on, e.g. ask about golf"}
                   onChange={(e) => setNote(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && redraft()}
                 />
                 <button onClick={redraft} disabled={Boolean(busy)}>
-                  Redraft
+                  {body.trim() ? "Redraft with Claude" : "Draft with Claude"}
                 </button>
               </div>
               <div className="row" style={{ marginTop: 16 }}>

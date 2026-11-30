@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { z } from "zod";
-import { getContact, syncSheet, updateContact, writeDraft, publicContact } from "@/lib/contacts.ts";
+import { getContact, syncSheet, updateContact, writeDraft, publicContact, statusForBody } from "@/lib/contacts.ts";
 import { errorResponse, json, preflight, requireToken } from "@/lib/http.ts";
 import { getHayden } from "@/lib/store.ts";
 
@@ -13,7 +13,8 @@ export function OPTIONS() {
 
 const Schema = z.object({ instructions: z.string().max(500).optional() });
 
-// POST { instructions? } -> { contact } with a new draft. Hayden's note steers the rewrite.
+// POST { instructions? } -> { contact } with a Claude draft: the first one, or a rewrite of the
+// current text. Hayden's note steers it. Drafting only ever happens when he asks.
 export async function POST(req: Request, ctx: { params: Promise<{ slug: string }> }) {
   const denied = requireToken(req);
   if (denied) return denied;
@@ -28,7 +29,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ slug: string }
     const updated = await updateContact(slug, (cur) => ({
       ...cur,
       ...draft,
-      status: cur.status === "drafting" || cur.status === "error" ? "ready" : cur.status,
+      status: statusForBody(cur.status, draft.body),
     }));
     after(() => syncSheet(slug));
     return json({ contact: updated && publicContact(updated) });

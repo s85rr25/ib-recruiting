@@ -12,3 +12,8 @@ create index if not exists records_collection_updated on public.records (collect
 
 -- Only the server (with the service role key) can read or write. No public access.
 alter table public.records enable row level security;
+
+-- Newer Supabase projects don't grant table access to API roles automatically.
+-- Give it to service_role only; anon and authenticated get nothing.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.records to service_role;

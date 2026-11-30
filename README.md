@@ -1,6 +1,6 @@
 # ib-recruiting
 
-Coffee chat sourcing for investment banking recruiting. A Chrome extension scores the LinkedIn profile you have open and checks it against every tab of your outreach sheet so you never email someone twice. A dashboard ranks the people you added, lets you edit each Claude-written email, and saves it to your Gmail drafts, where you proofread it and schedule it yourself.
+Coffee chat sourcing for investment banking recruiting. A Chrome extension scores the LinkedIn profile you have open and checks it against every tab of your outreach sheet so you never email someone twice. A dashboard ranks the people you added, holds each email (pasted in by Hayden, or drafted by Claude when he asks), and saves it to your Gmail drafts, where you proofread it and schedule it yourself.
 
 ## How it fits together
 
@@ -70,8 +70,8 @@ Copy `web/.env.example` to `web/.env.local`, leave the Supabase values empty (da
 ## Daily use
 
 1. Open a banker's LinkedIn profile. The side panel scores it and blocks anyone already on any tab of the sheet.
-2. **Add to today**. Claude drafts the email in the background and the person is added to the Tool tab.
-3. Open the dashboard: everyone added today, ranked by score. Edit the email (or **Redraft** with a note), add their email address, and press **Save to Gmail drafts**.
+2. **Add to today**. The person is added to the dashboard and the Tool tab. No email is written yet.
+3. Open the dashboard: everyone added today, ranked by score. Paste your email into the empty box and press **Save edits**, or press **Draft with Claude** (optionally with a note) to have one written. Add their email address and press **Save to Gmail drafts**.
 4. Within 5 minutes the draft is in Gmail with the resume attached. Proofread it there and **Schedule send**.
 5. Once it's sent, the Tool tab gets the date. If there's no reply after a week, a follow-up appears under **Follow-ups**: write it, edit it, and approve it, and it's saved as a reply draft in the same thread. A reply stops all follow-ups.
 6. **My profile** holds Hayden's background and the hooks he wants matched, with their points. Changes apply to every score and draft from then on.

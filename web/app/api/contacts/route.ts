@@ -8,8 +8,6 @@ import {
   pacificDay,
   publicContact,
   syncSheet,
-  updateContact,
-  writeDraft,
 } from "@/lib/contacts.ts";
 import { dbPut } from "@/lib/db.ts";
 import { errorResponse, json, preflight, requireToken } from "@/lib/http.ts";
@@ -51,7 +49,7 @@ const AddSchema = z.object({
   score: ScoreSchema.optional(), // Hayden's edited score, if he changed it in the side panel
 });
 
-// POST { profile, analysis, score? } -> { contact }. The draft is written in the background.
+// POST { profile, analysis, score? } -> { contact }, with an empty email.
 export async function POST(req: Request) {
   const denied = requireToken(req);
   if (denied) return denied;
@@ -71,16 +69,9 @@ export async function POST(req: Request) {
     if (!contact.slug) return json({ error: "Not a LinkedIn profile URL" }, 400);
     await dbPut("contacts", contact.slug, contact);
 
-    after(async () => {
-      try {
-        const draft = await writeDraft(contact, hayden);
-        await updateContact(contact.slug, (c) => ({ ...c, ...draft, status: c.status === "drafting" ? "ready" : c.status }));
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        await updateContact(contact.slug, (c) => ({ ...c, draftError: message, status: "error" }));
-      }
-      await syncSheet(contact.slug);
-    });
+    // No email is written here. Hayden pastes his own on the dashboard, or presses
+    // "Draft with Claude" there when he wants one.
+    after(() => syncSheet(contact.slug));
 
     return json({ contact: publicContact(contact), contacted: dup }, 201);
   } catch (err) {

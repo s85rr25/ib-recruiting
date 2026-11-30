@@ -4,6 +4,7 @@ export const DEFAULT_SETTINGS: Settings = {
   serverUrl: "http://localhost:3000",
   apiToken: "",
   autoScore: true,
+  readShowAll: true,
 };
 
 export async function getSettings(): Promise<Settings> {

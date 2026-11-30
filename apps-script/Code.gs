@@ -48,7 +48,10 @@ function sync() {
     work.drafts.forEach(function (d) {
       try {
         if (d.replaceDraftId) deleteDraft_(d.replaceDraftId);
-        var options = resume ? { attachments: [resume.copyBlob()] } : {};
+        // HTML body in Gmail's normal sans-serif text, so it looks like an email he typed.
+        // A plain-text body gets hard-wrapped lines and a different font in many inboxes.
+        var options = { htmlBody: htmlBody_(d.body) };
+        if (resume) options.attachments = [resume.copyBlob()];
         var draft = GmailApp.createDraft(d.to, d.subject, d.body, options);
         created.push({ slug: d.slug, kind: 'email', draftId: draft.getId(), threadId: draft.getMessage().getThread().getId() });
       } catch (e) {
@@ -144,6 +147,28 @@ function threadStatus_(t) {
 }
 
 /** Saves a follow-up as a reply draft in the original thread (Gmail advanced service). */
+/**
+ * Turns the email text into the same simple HTML Gmail writes when you type an email:
+ * one <div> per line, an empty line as <div><br></div>, in Gmail's default sans-serif
+ * (Arial) at normal size. The font is set explicitly because Outlook, which most banks
+ * use, shows unstyled email in Times New Roman.
+ */
+function htmlBody_(text) {
+  var esc = function (s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  };
+  var lines = String(text || '').replace(/\r\n?/g, '\n').replace(/\s+$/, '').split('\n');
+  var html = lines
+    .map(function (l) { return l.trim() ? '<div>' + esc(l.replace(/\s+$/, '')) + '</div>' : '<div><br></div>'; })
+    .join('');
+  return '<div dir="ltr" style="font-family:Arial,Helvetica,sans-serif;font-size:small;color:#222222">' + html + '</div>';
+}
+
+/** Base64 for a MIME part, in 76-character lines. */
+function mimeBase64_(s) {
+  return Utilities.base64Encode(s, Utilities.Charset.UTF_8).replace(/(.{76})/g, '$1\r\n');
+}
+
 function createReplyDraft_(f) {
   var thread = GmailApp.getThreadById(f.threadId);
   if (!thread) throw new Error('Original thread not found');
@@ -152,6 +177,7 @@ function createReplyDraft_(f) {
   var last = messages[messages.length - 1];
   var messageId = last.getHeader('Message-ID');
   var subject = /^re:/i.test(f.subject) ? f.subject : 'Re: ' + f.subject;
+  var boundary = 'ccs_' + Utilities.getUuid().replace(/-/g, '');
 
   var mime = [
     'To: ' + f.to,
@@ -159,10 +185,19 @@ function createReplyDraft_(f) {
     messageId ? 'In-Reply-To: ' + messageId : null,
     messageId ? 'References: ' + messageId : null,
     'MIME-Version: 1.0',
+    'Content-Type: multipart/alternative; boundary="' + boundary + '"',
+    '',
+    '--' + boundary,
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',
     '',
-    Utilities.base64Encode(f.body, Utilities.Charset.UTF_8),
+    mimeBase64_(f.body),
+    '--' + boundary,
+    'Content-Type: text/html; charset=UTF-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    mimeBase64_(htmlBody_(f.body)),
+    '--' + boundary + '--',
   ]
     .filter(function (l) { return l !== null; })
     .join('\r\n');

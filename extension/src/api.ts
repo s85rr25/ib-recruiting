@@ -30,7 +30,7 @@ async function call<T>(settings: Settings, path: string, body?: unknown, method?
 export const analyze = (s: Settings, profile: Profile, force = false) =>
   call<AnalyzeResponse>(s, "/api/analyze", { profile, force });
 
-/** Adds the person to the dashboard. The server writes the draft in the background. */
+/** Adds the person to the dashboard. No email is drafted until Hayden asks for one there. */
 export const addContact = (s: Settings, profile: Profile, analysis: Analysis, score: Score) =>
   call<{ contact: Entry }>(s, "/api/contacts", { profile, analysis, score });
 

@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { z } from "zod";
-import { getContact, syncSheet, updateContact, publicContact } from "@/lib/contacts.ts";
+import { getContact, syncSheet, updateContact, publicContact, statusForBody } from "@/lib/contacts.ts";
 import { dbDelete } from "@/lib/db.ts";
 import { errorResponse, json, preflight, requireToken } from "@/lib/http.ts";
 import { ScoreSchema } from "@/lib/schemas.ts";
@@ -44,6 +44,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
       email: p.email?.trim() ?? c.email,
       subject: p.subject ?? c.subject,
       body: p.body ?? c.body,
+      ...(p.body !== undefined ? { status: statusForBody(c.status, p.body), draftError: undefined } : {}),
       ...(p.score ? { score: p.score, scoreEdited: true } : {}),
       ...(p.score === null ? { score: scoreAnalysis(c.analysis, hayden), scoreEdited: false } : {}),
     }));

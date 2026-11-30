@@ -12,8 +12,9 @@ import { maxSimilarity, SIMILARITY_LIMIT } from "./similarity.ts";
 import { recentPersonalParagraphs, saveDraft } from "./store.ts";
 
 export type ContactStatus =
-  | "drafting" // Claude is writing the first email
-  | "ready" // drafted, waiting for Hayden to review and save it to Gmail
+  | "new" // added, no email yet: Hayden pastes his own or asks Claude for a draft
+  | "drafting" // Claude is writing a draft (older contacts only; drafting now happens on request)
+  | "ready" // has an email, waiting for Hayden to review and save it to Gmail
   | "error" // drafting failed
   | "queued" // Hayden pressed "Save to Gmail drafts"; the Apps Script picks it up
   | "in_gmail" // sitting in his Gmail drafts, waiting for him to schedule it
@@ -134,7 +135,7 @@ export function newContact(input: {
     addedAt: now.toISOString(),
     subject: subjectFor(analysis.firm),
     body: "",
-    status: "drafting",
+    status: "new",
     gmail: {},
     followUps: [],
     sheet: {},
@@ -163,7 +164,15 @@ export async function writeDraft(
   return { body, similarity: Number(sim.toFixed(2)), tooSimilar: sim > SIMILARITY_LIMIT, draftError: undefined };
 }
 
+/** The status after the email text changes: "new" while it's empty, "ready" once there is one. */
+export function statusForBody(status: ContactStatus, body: string): ContactStatus {
+  const editable = status === "new" || status === "drafting" || status === "error" || status === "ready";
+  if (!editable) return status;
+  return body.trim() ? "ready" : "new";
+}
+
 const STATUS_NOTE: Record<ContactStatus, string> = {
+  new: "",
   drafting: "Drafting",
   ready: "Draft ready",
   error: "Draft failed",
